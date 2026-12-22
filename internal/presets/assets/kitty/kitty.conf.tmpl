@@ -1,0 +1,55 @@
+window_padding_width 5
+hide_window_decorations yes
+background_opacity 0.8
+font_family monospace
+font_size 10.5
+symbol_map U+E000-U+F8FF Symbols Nerd Font
+symbol_map U+1F300-U+1FAFF,U+2600-U+27BF Noto Color Emoji
+remember_window_size no
+cursor_trail 1
+cursor_shape beam
+shell_integration no-cursor
+{{if installed "fish"}}shell fish
+{{end}}
+# Cool blue palette; independent of any desktop theme generator.
+foreground #dfe3e8
+background #101417
+cursor #94cdf7
+cursor_text_color #00344d
+selection_foreground #21323f
+selection_background #b7c9d9
+active_border_color #94cdf7
+inactive_border_color #101417
+url_color #94cdf7
+color0  #101417
+color1  #ff729e
+color2  #7bf78a
+color3  #fff772
+color4  #79baea
+color5  #004c6e
+color6  #94cdf7
+color7  #effaff
+color8  #3d4346
+color9  #ff9fbc
+color10 #a5ffb0
+color11 #fff9a5
+color12 #a8daff
+color13 #b7e0ff
+color14 #d1ebff
+color15 #f8fdff
+
+tab_bar_edge top
+tab_bar_style powerline
+tab_powerline_style slanted
+tab_bar_min_tabs 2
+tab_bar_margin_height 2.5 1.5
+tab_bar_margin_color #101417
+tab_bar_background #101417
+active_tab_foreground #00344d
+active_tab_background #94cdf7
+active_tab_font_style bold
+inactive_tab_foreground #c1c7ce
+inactive_tab_background #101417
+inactive_tab_font_style normal
+tab_activity_symbol " ● "
+tab_title_template "{fmt.fg.red}{bell_symbol}{activity_symbol}{fmt.fg.tab}{title[:30]}{title[30:] and '…'} [{index}]"

@@ -1,0 +1,42 @@
+set -g prefix C-f
+unbind C-b
+bind C-f send-prefix
+bind r if-shell 'test -f "$HOME/.tmux.conf"' 'source-file ~/.tmux.conf' 'source-file -F "#{?XDG_CONFIG_HOME,#{XDG_CONFIG_HOME},#{HOME}/.config}/tmux/tmux.conf"' \; display-message '配置已重新加载'
+
+set -g mouse on
+set -g base-index 1
+setw -g pane-base-index 1
+set -s focus-events on
+setw -g automatic-rename on
+setw -g monitor-activity on
+set -g default-terminal 'tmux-256color'
+set -as terminal-features ',xterm-kitty:RGB,xterm-256color:RGB'
+
+unbind '"'
+unbind %
+bind - split-window -v -c '#{pane_current_path}'
+bind = split-window -h -c '#{pane_current_path}'
+bind -r h select-pane -L
+bind -r j select-pane -D
+bind -r k select-pane -U
+bind -r l select-pane -R
+bind -r C-h resize-pane -L 10
+bind -r C-j resize-pane -D 10
+bind -r C-k resize-pane -U 10
+bind -r C-l resize-pane -R 10
+bind -n M-n choose-tree -Zw
+
+setw -g mode-keys vi
+bind -T copy-mode-vi v send-keys -X begin-selection
+bind -T copy-mode-vi y send-keys -X copy-selection
+bind p paste-buffer
+
+set -g message-style 'bg=#202529,fg=#91a8ba'
+set -g status-style 'bg=#101417,fg=#dfe3e8'
+set -g status-justify centre
+set -g status-left-length 60
+set -g status-left '#[bg=#94cdf7,fg=#00344d,bold] #S #[default] '
+set -g status-right '#[fg=#b7c9d9] #H · %H:%M '
+setw -g window-status-format ' #I #W '
+setw -g window-status-current-format '#[fg=magenta,bold] #I #W:#F '
+setw -g window-status-separator ''

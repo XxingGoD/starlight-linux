@@ -1,0 +1,19 @@
+local config = os.getenv("YAZI_CONFIG_HOME") or ((os.getenv("XDG_CONFIG_HOME") or os.getenv("HOME") .. "/.config") .. "/yazi")
+require("full-border"):setup()
+{{if installed "starship"}}require("starship"):setup()
+{{end}}require("simple-status"):setup()
+require("whoosh"):setup({
+  bookmarks_path = config .. "/plugins/whoosh.yazi/bookmarks",
+  keys = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ",
+  jump_notify = false,
+  history_size = 10,
+  home_alias_enabled = true,
+})
+{{if installed "gio"}}require("gvfs"):setup({
+  save_path = config .. "/gvfs.private",
+  save_path_automounts = config .. "/gvfs_automounts.private",
+  save_password_autoconfirm = false,
+})
+{{end}}require("recycle-bin"):setup()
+{{if installed "duckdb"}}require("duckdb"):setup()
+{{end}}

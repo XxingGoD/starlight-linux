@@ -1,0 +1,66 @@
+# Keep non-interactive jobs quiet; leave scripts' commands untouched.
+fish_add_path -g ~/.local/bin ~/.cargo/bin ~/go/bin ~/.dotnet/tools
+if set -q PNPM_HOME
+    fish_add_path -g "$PNPM_HOME"
+end
+status is-interactive; or return
+set -g fish_greeting ''
+set -g fish_key_bindings fish_vi_key_bindings
+
+if type -q starship
+    if not set -q STARSHIP_CONFIG; and test -n "$XDG_CONFIG_HOME"
+        set -gx STARSHIP_CONFIG "$XDG_CONFIG_HOME/starship.toml"
+    end
+    starship init fish | source
+end
+if type -q zoxide
+    zoxide init fish --cmd cd | source
+end
+if type -q direnv
+    direnv hook fish | source
+end
+
+if type -q yazi
+    function y --wraps yazi --description '退出 Yazi 时进入最后的目录'
+        set -l tmp (mktemp -t yazi-cwd.XXXXXXXX); or return 1
+        command yazi $argv --cwd-file="$tmp"
+        set -l result $status
+        if read -z cwd < "$tmp"; and test -d "$cwd"; and test "$cwd" != "$PWD"
+            builtin cd -- "$cwd"
+        end
+        command rm -f -- "$tmp"
+        return $result
+    end
+    bind -M insert \cg y
+    bind -M default \cg y
+end
+
+if type -q bat
+    alias cat 'bat'
+else if type -q batcat
+    alias cat 'batcat'
+end
+if type -q eza
+    alias ls 'eza --icons=auto'
+    alias lt 'eza --icons=auto --tree'
+end
+if type -q fastfetch
+    abbr --add fa fastfetch
+end
+if type -q yay
+    alias 安装 'yay -S'
+    alias 卸载 'yay -Rns'
+end
+if type -q less
+    set -gx PAGER 'less -R'
+    set -gx MANPAGER 'less -R'
+    set -gx LESS '-R'
+    set -gx GROFF_NO_SGR 1
+    set -gx LESS_TERMCAP_mb (printf '\e[1;31m')
+    set -gx LESS_TERMCAP_md (printf '\e[1;36m')
+    set -gx LESS_TERMCAP_me (printf '\e[0m')
+    set -gx LESS_TERMCAP_so (printf '\e[1;44;33m')
+    set -gx LESS_TERMCAP_se (printf '\e[0m')
+    set -gx LESS_TERMCAP_us (printf '\e[1;32m')
+    set -gx LESS_TERMCAP_ue (printf '\e[0m')
+end

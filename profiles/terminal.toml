@@ -1,0 +1,11 @@
+# starlight apply profiles/terminal.toml --dry-run
+mode = "link"
+packages = ["fish", "starship", "tmux", "yazi", "fzf", "rg", "fd", "zoxide", "bat", "eza", "duckdb"]
+configs = ["fish", "starship", "tmux", "yazi"]
+
+# Optional local dotfiles: sources resolve relative to this manifest;
+# targets are always relative to the XDG config directory.
+# [[dotfiles]]
+# source = "myapp.conf.tmpl"
+# target = "myapp/settings.conf"
+# template = true  # {{.Home}} {{.UID}} {{.Arch}} {{.Distro}} {{.Bin}}

@@ -1,0 +1,55 @@
+# Paths are relative to https://github.com/. Update both release digests with the tag.
+[neovim]
+path = "neovim/neovim/releases/download/v0.13.0/nvim-linux-{machine}.tar.gz"
+amd64 = "c5729f72f4e1928b5a986237f6b9e0751471724734389c3d6110dab857a805a0"
+arm64 = "2b7008f7f7dbf794b5d9e9a21422d629b4e46df98954b67eca1e0700c21f98b8"
+
+[lazygit]
+path = "jesseduffield/lazygit/releases/download/v0.68.0/lazygit_0.68.0_linux_{machine}.tar.gz"
+amd64 = "a6d8b2b1e193f5a51cd69d7f33009d38842e57740a38099deb0a2865cd7c58a4"
+arm64 = "13b33efd07da18bb72728c794aafbcd5a5f6dd21ad427a235e4edf161660ccce"
+
+[yazi]
+path = "sxyazi/yazi/releases/download/v26.9.1/yazi-{arch}-unknown-linux-musl.zip"
+amd64 = "9b9c39decccf8cb0ff53a7d637d38f8a79d93bbd0099f4ea9c619ef6bb392f5d"
+arm64 = "dd569daecaae914185f295634109295ccd25c1b42b02eb89a74f651970024f2e"
+
+[starship]
+path = "starship/starship/releases/download/v1.28.1/starship-{arch}-unknown-linux-musl.tar.gz"
+amd64 = "e37c84a07c3ed34da273934c2474380ddac1f1c67a6593051e8a938b04e3e168"
+arm64 = "d75976c3c9dc52da148657e7615ac04f7aa93ae0c87e5c67cd938e252812bdb4"
+
+[fd]
+path = "sharkdp/fd/releases/download/v10.5.2/fd-v10.5.2-{arch}-unknown-linux-musl.tar.gz"
+amd64 = "7e2d07fa2b8807642aaec67b7e2972a9fbe4db26fcb340a7372392db42b26694"
+arm64 = "63ea52cb31586e6d98efa2f06d73d542f16c7d0c4af0f07b579aaf9714cf907a"
+
+[rg]
+path = "BurntSushi/ripgrep/releases/download/16.0.0/ripgrep-16.0.0-{arch}-unknown-linux-musl.tar.gz"
+amd64 = "54268ab4643c00a290a29b0086066d64b3f56236dd805ec64629a86f9bd29fd0"
+arm64 = "374f1886be881e8e8683d7107278f7af1b6017fda75eb97de71f5783f42b0110"
+
+[zoxide]
+path = "ajeetdsouza/zoxide/releases/download/v0.11.0/zoxide-0.11.0-{arch}-unknown-linux-musl.tar.gz"
+amd64 = "566b8401ac2bf1bb8e3c7f823fc7061624b86ad330862ba99bcebd478dce19b0"
+arm64 = "e45793bd38b9ef8aedfda080180a8e34a34ff09a66b0c01f4c610d7ef0ee1bf5"
+
+[bat]
+path = "sharkdp/bat/releases/download/v0.27.0/bat-v0.27.0-{arch}-unknown-linux-musl.tar.gz"
+amd64 = "350b244087c555d316f82c3c2ee45e3273b4dac2530890be892452eb8aa3d22c"
+arm64 = "4a071fc6bcf3cd6eca70981b172cf0f0e25ba8caa286daddaf4303576172f9bd"
+
+[eza]
+path = "eza-community/eza/releases/download/v0.23.5/eza_{arch}-unknown-linux-gnu.tar.gz"
+amd64 = "35c70c5c43c29108075e58b893234c67ef585f0b53a7eaf8e9e7d4eec9f339b4"
+arm64 = "40b87ae8628aa2ff0f0d2dc24ab52f689631366385c3da630bae745671fd71ec"
+
+[fzf]
+path = "junegunn/fzf/releases/download/v0.76.0/fzf-0.76.0-linux_{goarch}.tar.gz"
+amd64 = "7eb7b8db41cd3d996979cc816e79221613aa841ab895943b4156fca44177d4a5"
+arm64 = "1c392676742a34bbadbfd8d8b5223836016a6da9afdc35e6785e32d57d5e85b4"
+
+[duckdb]
+path = "duckdb/duckdb/releases/download/v2.0.1/duckdb-cli-linux-{goarch}.tar.gz"
+amd64 = "b676268be4d39e4e41a904442c9796c9914e645cc085c7505f048f2c992b5eca"
+arm64 = "84e37891fcc45c887e30220f51a4914995cd8174139e87f8efd311ac83c956a7"

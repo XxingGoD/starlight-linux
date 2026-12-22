@@ -1,0 +1,373 @@
+# Unless overridden, the command and native package names are the item ID.
+[[item]]
+id = "git"
+name = "Git"
+category = "base"
+description = "版本控制与仓库管理"
+
+[[item]]
+id = "curl"
+name = "curl"
+category = "base"
+description = "传输文件与请求网络接口"
+
+[[item]]
+id = "wget"
+name = "Wget"
+category = "base"
+description = "下载文件，支持断点续传"
+
+[[item]]
+id = "jq"
+name = "jq"
+category = "base"
+description = "在命令行查询与转换 JSON 数据"
+
+[[item]]
+id = "unzip"
+name = "UnZip"
+category = "base"
+description = "解压 ZIP 文件"
+
+[[item]]
+id = "tar"
+name = "GNU tar"
+category = "base"
+description = "打包和展开归档文件"
+
+[[item]]
+id = "gzip"
+name = "gzip"
+category = "base"
+description = "压缩和解压 .gz 文件"
+
+[[item]]
+id = "xz"
+name = "XZ Utils"
+category = "base"
+description = "压缩和解压 .xz 文件"
+apt = "xz-utils"
+
+[[item]]
+id = "rsync"
+name = "rsync"
+category = "base"
+description = "增量同步本地或远程目录"
+
+[[item]]
+id = "fish"
+name = "fish"
+category = "terminal"
+description = "带自动建议和语法高亮的交互式 Shell"
+
+[[item]]
+id = "starship"
+name = "Starship"
+category = "terminal"
+description = "跨 Shell 提示符，显示项目和 Git 状态"
+
+[[item]]
+id = "kitty"
+name = "kitty"
+category = "terminal"
+description = "支持图像与 GPU 加速的终端模拟器"
+
+[[item]]
+id = "tmux"
+name = "tmux"
+category = "terminal"
+description = "在多个终端窗口间保留和切换会话"
+
+[[item]]
+id = "yazi"
+name = "Yazi"
+category = "terminal"
+description = "带文件预览的终端文件管理器，含 ya 命令"
+
+[[item]]
+id = "fzf"
+name = "fzf"
+category = "terminal"
+description = "交互式模糊查找和列表筛选"
+
+[[item]]
+id = "fd"
+name = "fd"
+category = "terminal"
+description = "按名称、类型和路径快速查找文件"
+apt = "fd-find"
+fedora = "fd-find"
+alias = "fdfind"
+
+[[item]]
+id = "rg"
+name = "ripgrep"
+category = "terminal"
+description = "在目录和代码库中搜索文本"
+apt = "ripgrep"
+arch = "ripgrep"
+fedora = "ripgrep"
+
+[[item]]
+id = "bat"
+name = "bat"
+category = "terminal"
+description = "带语法高亮和行号的文件查看器"
+alias = "batcat"
+
+[[item]]
+id = "eza"
+name = "eza"
+category = "terminal"
+description = "显示目录树、图标和 Git 状态"
+
+[[item]]
+id = "zoxide"
+name = "zoxide"
+category = "terminal"
+description = "根据访问频率快速跳转目录"
+
+[[item]]
+id = "btop"
+name = "btop"
+category = "terminal"
+description = "交互查看进程和系统资源占用"
+
+[[item]]
+id = "lazygit"
+name = "lazygit"
+category = "development"
+description = "交互式查看差异、暂存与提交 Git 更改"
+deps = ["git"]
+
+[[item]]
+id = "make"
+name = "GNU Make"
+category = "development"
+description = "按 Makefile 构建项目"
+
+[[item]]
+id = "gcc"
+name = "GCC"
+category = "development"
+description = "GNU C 编译器"
+
+[[item]]
+id = "cmake"
+name = "CMake"
+category = "development"
+description = "跨平台构建系统生成器"
+
+[[item]]
+id = "python3"
+name = "Python 3"
+category = "development"
+description = "Python 解释器与标准库"
+arch = "python"
+
+[[item]]
+id = "pipx"
+name = "pipx"
+category = "development"
+description = "在独立虚拟环境中安装 Python 命令行应用"
+arch = "python-pipx"
+deps = ["python3"]
+
+[[item]]
+id = "go"
+name = "Go"
+category = "development"
+description = "Go 编译器和模块管理工具"
+apt = "golang-go"
+fedora = "golang"
+
+[[item]]
+id = "nodejs"
+name = "Node.js"
+category = "development"
+description = "运行 JavaScript 应用和开发工具"
+binary = "node"
+
+[[item]]
+id = "npm"
+name = "npm"
+category = "development"
+description = "Node.js 软件包管理器"
+deps = ["nodejs"]
+
+[[item]]
+id = "git-lfs"
+name = "Git LFS"
+category = "development"
+description = "为 Git 仓库管理大文件"
+deps = ["git"]
+
+[[item]]
+id = "duckdb"
+name = "DuckDB"
+category = "development"
+description = "通过 SQL 查询本地 CSV、JSON 和 Parquet 文件"
+
+[[item]]
+id = "sqlite"
+name = "SQLite"
+category = "development"
+description = "在命令行读写 SQLite 数据库"
+binary = "sqlite3"
+apt = "sqlite3"
+
+[[item]]
+id = "neovim"
+name = "Neovim"
+category = "editors"
+description = "支持 Lua 扩展的终端编辑器，要求 0.12 或更新版本"
+binary = "nvim"
+
+[[item]]
+id = "vim"
+name = "Vim"
+category = "editors"
+description = "经典的模态文本编辑器"
+fedora = "vim-enhanced"
+
+[[item]]
+id = "nano"
+name = "GNU nano"
+category = "editors"
+description = "带快捷键提示的轻量终端编辑器"
+
+[[item]]
+id = "lnav"
+name = "lnav"
+category = "security"
+description = "合并浏览、过滤和查询日志文件"
+
+[[item]]
+id = "keepassxc"
+name = "KeePassXC"
+category = "security"
+description = "使用加密数据库的本地密码管理器"
+
+[[item]]
+id = "gnupg"
+name = "GnuPG"
+category = "security"
+description = "加密文件和验证数字签名"
+binary = "gpg"
+fedora = "gnupg2"
+
+[[item]]
+id = "age"
+name = "age"
+category = "security"
+description = "轻量的文件加密与解密工具"
+
+[[item]]
+id = "hexyl"
+name = "hexyl"
+category = "security"
+description = "在终端按字节查看文件的十六进制内容"
+
+[[item]]
+id = "clamav"
+name = "ClamAV"
+category = "security"
+description = "使用 clamscan 检查文件中的恶意软件"
+binary = "clamscan"
+
+[[item]]
+id = "clamtk"
+name = "ClamTk"
+category = "security"
+description = "ClamAV 图形界面，适用于提供此包的软件源"
+deps = ["clamav"]
+
+[[item]]
+id = "ghex"
+name = "GHex"
+category = "security"
+description = "图形化十六进制文件编辑器"
+
+[[item]]
+id = "exiftool"
+name = "ExifTool"
+category = "security"
+description = "读取和清理照片及文档中的元数据"
+apt = "libimage-exiftool-perl"
+arch = "perl-image-exiftool"
+fedora = "perl-Image-ExifTool"
+
+[[item]]
+id = "rhash"
+name = "RHash"
+category = "security"
+description = "计算并比对文件校验值"
+
+[[item]]
+id = "file"
+name = "file"
+category = "security"
+description = "根据文件内容识别实际格式"
+
+[[item]]
+id = "ddrescue"
+name = "GNU ddrescue"
+category = "security"
+description = "从受损存储介质抢救可读取的数据"
+apt = "gddrescue"
+
+[[item]]
+id = "ffmpeg"
+name = "FFmpeg"
+category = "multimedia"
+description = "转换、裁剪和合并音视频文件"
+fedora = "ffmpeg-free"
+
+[[item]]
+id = "mpv"
+name = "mpv"
+category = "multimedia"
+description = "支持字幕和硬件解码的视频播放器"
+
+[[item]]
+id = "vlc"
+name = "VLC"
+category = "multimedia"
+description = "播放本地媒体和网络视频流"
+
+[[item]]
+id = "mediainfo"
+name = "MediaInfo"
+category = "multimedia"
+description = "显示音视频文件的编码、轨道和封装信息"
+
+[[item]]
+id = "gimp"
+name = "GIMP"
+category = "multimedia"
+description = "编辑照片、图层和位图图像"
+
+[[item]]
+id = "libreoffice"
+name = "LibreOffice"
+category = "office"
+description = "编辑文档、电子表格和演示文稿"
+arch = "libreoffice-fresh"
+
+[[item]]
+id = "okular"
+name = "Okular"
+category = "office"
+description = "阅读和批注 PDF 等文档"
+
+[[item]]
+id = "pandoc"
+name = "Pandoc"
+category = "office"
+description = "在 Markdown、Word 和其他文档格式间转换"
+
+[[item]]
+id = "thunderbird"
+name = "Thunderbird"
+category = "office"
+description = "管理邮件、日历与通讯录"
