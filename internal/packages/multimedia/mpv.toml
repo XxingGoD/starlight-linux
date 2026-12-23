@@ -1,0 +1,6 @@
+id = "mpv"
+name = "mpv"
+category = "multimedia"
+description = "支持字幕和硬件解码的视频播放器"
+order = 20
+homepage = "https://mpv.io/"

@@ -1,0 +1,9 @@
+id = "fonts-jetbrains-mono"
+name = "JetBrains Mono"
+category = "terminal"
+description = "适合代码编辑的等宽字体"
+binary = ""
+arch = "ttf-jetbrains-mono"
+fedora = "jetbrains-mono-fonts"
+order = 140
+homepage = "https://www.jetbrains.com/lp/mono/"

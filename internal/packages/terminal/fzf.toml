@@ -1,0 +1,10 @@
+id = "fzf"
+name = "fzf"
+category = "terminal"
+description = "交互式模糊查找和列表筛选"
+order = -220
+
+[release]
+path = "junegunn/fzf/releases/download/v0.76.0/fzf-0.76.0-linux_{goarch}.tar.gz"
+amd64 = "7eb7b8db41cd3d996979cc816e79221613aa841ab895943b4156fca44177d4a5"
+arm64 = "1c392676742a34bbadbfd8d8b5223836016a6da9afdc35e6785e32d57d5e85b4"

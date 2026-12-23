@@ -23,6 +23,19 @@ run plugin check tree.toml
 reject search '以树形结构展示目录和文件'
 [[ ! -e $XDG_CONFIG_HOME && ! -e $XDG_STATE_HOME ]]
 
+run plugin spec >spec.txt
+for key in 'spec = 1' display_name category_name version author license status indexes.toml sha256; do
+    grep -Fq "$key" spec.txt
+done
+run plugin new sl-note
+run plugin doctor sl-note.toml
+cp sl-note.toml original
+reject plugin new sl-note
+cmp original sl-note.toml
+reject plugin new ../bad
+reject plugin new git
+[[ ! -e $XDG_CONFIG_HOME && ! -e $XDG_STATE_HOME ]]
+
 mkdir incoming
 cp tree.toml incoming/z-tree.toml
 cat >incoming/a-viewer.toml <<'EOF'
@@ -59,6 +72,51 @@ reject plugin remove git
 reject plugin remove ../tree
 [[ -f tree.toml && -f $index/tree.toml ]]
 
+# The description remains intact when disabled. A consumer must be disabled first.
+reject plugin disable tree
+grep -Fq disk-view err
+run plugin disable disk-view
+reject plan disk-view
+run plugin disable tree
+cmp tree.toml "$index/tree.toml"
+reject search '以树形结构展示目录和文件'
+run plugin info tree >out
+grep -Fq '已停用' out
+reject plugin enable disk-view
+grep -Fq tree err
+run plugin enable tree
+run plugin enable disk-view
+run plan disk-view >out
+[[ $(awk '$1=="+"{print $2}' out) == $'tree\ngit\ndisk-view' ]]
+
+sed 's/^category = .*/category = "sl-notes"/' original >sl-note.toml
+cat >>sl-note.toml <<'EOF'
+display_name = "随手记"
+category_name = "个人笔记"
+version = "2.1.3"
+author = "测试作者"
+license = "MIT"
+status = "维护中"
+EOF
+run plugin add sl-note.toml
+run plugin info sl-note >out
+for value in 随手记 个人笔记 2.1.3 测试作者 MIT 维护中 https://example.org/sl-note 本地插件 依赖; do
+    grep -Fq "$value" out
+done
+run search --categories 随手记 >out
+grep -Fxq $'sl-notes\t个人笔记\t1' out
+run search --category sl-notes 个人笔记 >out
+[[ $(cut -f2 out) == sl-note ]]
+for change in 'display_name = "tReE"' 'category_name = "其他笔记"' 'category = "cli"' 'category = "another"'; do
+    key=${change%% *}
+    sed -e "/^$key =/d" -e 's/^id = .*/id = "sl-other"/' -e 's/^display_name = .*/display_name = "不重名"/' \
+        sl-note.toml >collision.toml
+    printf '%s\n' "$change" >>collision.toml
+    reject plugin add collision.toml
+    grep -Fq '冲突' err
+done
+run plugin remove sl-note
+
 # Even an invalid override for a different distro must be rejected before registration.
 for bad in 'ubuntu = "--option"' 'arm64_arch = "bad/name"' 'package = "remove-"' \
            'install = "run"' 'binary = "../ncdu"' 'deps = ["not-present"]' \
@@ -87,6 +145,18 @@ for pair in 'first second' 'second first'; do
 done
 printf 'not toml\n' >"$index/broken.toml"
 ln -s "$root/tree.toml" "$index/link.toml"
+sed 's/^spec = .*/spec = 23/' original >"$index/future.toml"
+sed 's/^deps = .*/deps = ["sl-unavailable"]/' original >"$index/sl-note.toml"
+reject plugin doctor
+for value in '依赖成环' 'broken.toml' 'sl-unavailable' 'future.toml' '不兼容'; do
+    grep -Fq "$value" err
+done
+# Unrelated failures must not prevent registration of a healthy recipe.
+run plugin new sl-independent 2>err
+run plugin add sl-independent.toml 2>err
+run plugin info sl-independent >out 2>err
+grep -Fq sl-independent out
+run plugin remove sl-independent 2>err
 reject plugin check
 grep -Fq '依赖成环' err
 grep -Fq 'broken.toml' err

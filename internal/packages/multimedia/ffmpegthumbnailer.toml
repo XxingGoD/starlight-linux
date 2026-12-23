@@ -1,0 +1,6 @@
+id = "ffmpegthumbnailer"
+name = "FFmpegThumbnailer"
+category = "multimedia"
+description = "从视频中提取缩略图"
+order = 350
+homepage = "https://github.com/dirkvdb/ffmpegthumbnailer"

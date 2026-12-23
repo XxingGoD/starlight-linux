@@ -1,0 +1,6 @@
+id = "cmake"
+name = "CMake"
+category = "development"
+description = "跨平台构建系统生成器"
+order = -120
+homepage = "https://cmake.org/"

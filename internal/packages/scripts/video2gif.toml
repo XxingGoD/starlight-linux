@@ -1,0 +1,6 @@
+id = "video2gif"
+name = "video2gif"
+category = "multimedia"
+description = "视频转换为 GIF"
+deps = ["bash", "ffmpeg"]
+order = -20

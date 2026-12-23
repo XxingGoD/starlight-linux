@@ -1,0 +1,11 @@
+id = "bat"
+name = "bat"
+category = "terminal"
+description = "带语法高亮和行号的文件查看器"
+alias = "batcat"
+order = -190
+
+[release]
+path = "sharkdp/bat/releases/download/v0.27.0/bat-v0.27.0-{arch}-unknown-linux-musl.tar.gz"
+amd64 = "350b244087c555d316f82c3c2ee45e3273b4dac2530890be892452eb8aa3d22c"
+arm64 = "4a071fc6bcf3cd6eca70981b172cf0f0e25ba8caa286daddaf4303576172f9bd"

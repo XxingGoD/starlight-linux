@@ -1,6 +1,7 @@
 module;
 #include <algorithm>
 #include <cstdio>
+#include <csignal>
 #include <filesystem>
 #include <iostream>
 #include <map>
@@ -10,6 +11,7 @@ module;
 #include <vector>
 export module starlight.packages;
 import starlight.core;
+import starlight.transfers;
 import tomlplusplus;
 
 export namespace sl {
@@ -18,6 +20,7 @@ struct Item : Option {
     std::string source_url, source_digest;
     Strings deps;
     std::string manager, alternative, npm;
+    std::string origin = "内置";
     bool upstream = false, raw = false;
 };
 struct Step {
@@ -43,16 +46,16 @@ Strings strings(const toml::table &t, std::string_view key) {
     }
     return out;
 }
-std::string shell_quote(const std::string &value) {
-    std::string out = "'";
-    for (char c : value) {
-        if (c == '\'')
-            out += "'\\''";
-        else
-            out += c;
-    }
-    return out + "'";
-}
+ std::string shell_quote(const std::string &value) {
+     std::string out = "'";
+     for (char c : value) {
+         if (c == '\'')
+             out += "'\\''";
+         else
+             out += c;
+     }
+     return out + "'";
+ }
 std::string json_escape(const std::string &value) {
     std::string out;
     for (char c : value) {
@@ -244,6 +247,8 @@ std::vector<Item> catalog(const System &s) {
             i.hint = "本地 CtfTools/BurpSuitePro";
         if (i.id == "pwncli")
             i.hint = "PyPI · pwncli 1.6 (SHA256)";
+        if (i.id == "ifda")
+            i.hint = "GitHub (SHA256) · 源码构建 · Python/Go/C++ · moria";
         if (i.category.contains('/') && !i.binary.empty() && i.binary != i.id)
             i.hint += " · 命令 " + i.binary;
         for (auto &dep : i.deps)
@@ -281,6 +286,8 @@ std::vector<Step> plan(const System &s, const std::vector<Item> &all, const Stri
                 source = "本地 CtfTools/BurpSuitePro";
             else if (i.id == "pwncli")
                 source = pwncli_local(s).empty() ? "PyPI (SHA256)" : "复用已有 pwncli";
+            else if (i.id == "ifda")
+                source = "GitHub (SHA256) · 源码构建";
             else if (s.manager == "仅配置")
                 throw runtime_error("当前发行版不支持安装：" + id);
             else if (upstream && i.digest.empty())
@@ -306,11 +313,25 @@ std::vector<Step> plan(const System &s, const std::vector<Item> &all, const Stri
     return out;
 }
 } // namespace sl
-namespace sl {
+export namespace sl {
 void admin(Strings args) {
     if (geteuid() != 0)
         args.insert(args.begin(), {"sudo", "--"});
-    checked(args);
+    // The child inherits the mask. Deliver terminal interrupts to the parent
+    // only after the package database transaction has returned.
+    sigset_t blocked, previous;
+    sigemptyset(&blocked);
+    for (int signal : {SIGINT, SIGQUIT, SIGHUP, SIGTERM})
+        sigaddset(&blocked, signal);
+    if (sigprocmask(SIG_BLOCK, &blocked, &previous))
+        throw runtime_error("无法保护系统软件事务");
+    try {
+        checked(args);
+    } catch (...) {
+        sigprocmask(SIG_SETMASK, &previous, nullptr);
+        throw;
+    }
+    sigprocmask(SIG_SETMASK, &previous, nullptr);
 }
 void native(const System &s, const Strings &names) {
     if (names.empty())
@@ -331,6 +352,8 @@ bool available(const System &s, const Item &i) {
         return !run({"dnf", "-q", "list", "--available", i.pkg}, true);
     return !run({"pacman", "-Si", i.pkg}, true);
 }
+} // namespace sl
+namespace sl {
 void publish(const System &s, const Item &i, Temp &stage, const std::vector<Entry> &links) {
     fs::create_directories(s.bin);
     size_t count = 0;
@@ -350,7 +373,7 @@ void publish(const System &s, const Item &i, Temp &stage, const std::vector<Entr
     }
     stage.keep = true;
 }
-void npm_install(const System &s, const Item &i) {
+export void npm_install(const System &s, const Item &i) {
     Temp stage(s.data / "packages");
     progress("npm · " + i.npm);
     checked({"npm", "install", "--global", "--prefix", stage.path, "--no-audit", "--no-fund",
@@ -426,7 +449,7 @@ void pwncli_install(const System &s, const Item &i) {
         throw runtime_error("pwncli 安装后不可用");
     publish(s, i, stage, {{entry, s.bin / i.binary}});
 }
-void release(const System &s, const Item &i) {
+export void release(const System &s, const Item &i, const fs::path &download = {}, Strings commands = {}) {
     if (i.id == "pwncli") {
         pwncli_install(s, i);
         return;
@@ -457,14 +480,12 @@ void release(const System &s, const Item &i) {
     Temp stage(s.data / "packages");
     auto file = stage.path / "download", root = stage.path / "tree";
     fs::create_directory(root);
-    progress("下载 " + i.name + " · GitHub");
-    checked({"curl", "-q", color() ? "-fL#" : "-fsSL", "--proto", "=https", "--proto-redir", "=https",
-             "--connect-timeout", "15", "--max-time", "3600", "--max-filesize", "4294967296", "--retry",
-             "2", "-o", file, i.url});
-    auto hash = capture({sum, "--", file});
-    if (!hash.starts_with(i.digest + " "))
-        throw runtime_error(i.id + (sha512 ? " SHA512" : " SHA256") + " 校验失败");
-    progress(std::string(sha512 ? "SHA512" : "SHA256") + " 校验通过 · " + i.name);
+    if (download.empty()) {
+        fetch_release({i.id, i.url, i.digest, file});
+    } else {
+        // Prefetched releases are already verified and live on this filesystem.
+        fs::rename(download, file);
+    }
     if (i.raw) {
         fs::permissions(file, fs::perms::owner_all);
         fs::rename(file, root / i.binary);
@@ -524,45 +545,127 @@ void release(const System &s, const Item &i) {
         write_file(settings, "{\"workdir\":\"" + json_escape(workdir.string()) + "\"}\n", 0600);
         write_file(root / "antsword",
                    "#!/bin/sh\nexec " + shell_quote(loader.string()) + " \"$@\"\n", 0700);
-    } else if (i.id == "libc-tool") {
-        fs::path source;
-        for (auto &entry : fs::recursive_directory_iterator(root))
-            if (entry.is_regular_file() && entry.path().filename() == "install.sh" &&
-                fs::is_regular_file(entry.path().parent_path() / "pyproject.toml")) {
-                source = entry.path().parent_path();
-                break;
-            }
-        if (source.empty())
-            throw runtime_error("libc_tool 源码缺少 install.sh");
-        auto prefix = stage.path / "prefix";
-        auto venv = stage.path / "venv";
-        progress("安装 libc_tool · Python 虚拟环境");
-        checked({"bash", (source / "install.sh").string(), "--skip-system-deps", "--without-db",
-                 "--without-core", "--no-zstd", "--venv", venv.string(), "--prefix", prefix.string()});
-        auto entry_bin = prefix / "bin" / "libc-tool";
-        if (!fs::exists(entry_bin))
-            throw runtime_error("libc_tool 安装后缺少入口");
-        auto launcher = "#!/bin/sh\nexec " +
-                        shell_quote((venv / "bin" / "libc-tool").string()) + " \"$@\"\n";
-        write_file(root / "libc-tool", launcher, 0700);
-        write_file(root / "libc_tool", launcher, 0700);
-    }
+     } else if (i.id == "libc-tool") {
+         fs::path source;
+         for (auto &entry : fs::recursive_directory_iterator(root))
+             if (entry.is_regular_file() && entry.path().filename() == "install.sh" &&
+                 fs::is_regular_file(entry.path().parent_path() / "pyproject.toml")) {
+                 source = entry.path().parent_path();
+                 break;
+             }
+         if (source.empty())
+             throw runtime_error("libc_tool 源码缺少 install.sh");
+         auto prefix = stage.path / "prefix";
+         auto venv = stage.path / "venv";
+         progress("安装 libc_tool · Python 虚拟环境");
+         checked({"bash", (source / "install.sh").string(), "--skip-system-deps", "--without-db",
+                  "--without-core", "--no-zstd", "--venv", venv.string(), "--prefix", prefix.string()});
+         auto entry_bin = prefix / "bin" / "libc-tool";
+         if (!fs::exists(entry_bin))
+             throw runtime_error("libc_tool 安装后缺少入口");
+         auto launcher = "#!/bin/sh\nexec " +
+                         shell_quote((venv / "bin" / "libc-tool").string()) + " \"$@\"\n";
+         write_file(root / "libc-tool", launcher, 0700);
+         write_file(root / "libc_tool", launcher, 0700);
+     } else if (i.id == "ifda") {
+         if (i.source_url.empty() || i.source_digest.size() != 64)
+             throw runtime_error("IFDA 缺少 moria 源码下载配置");
+         fs::path source;
+         for (auto &entry : fs::recursive_directory_iterator(root)) {
+             if (!entry.is_regular_file() || entry.path().filename() != "pyproject.toml")
+                 continue;
+             auto candidate = entry.path().parent_path();
+             if (fs::is_regular_file(candidate / "ifda/cli.py") &&
+                 fs::is_regular_file(candidate / "service/go.mod")) {
+                 source = candidate;
+                 break;
+             }
+         }
+         if (source.empty())
+             throw runtime_error("IFDA 源码目录不完整");
+         progress("下载 IFDA · moria 源码");
+         auto moria_zip = stage.path / "moria-source.zip";
+         checked({"curl", "-q", color() ? "-fL#" : "-fsSL", "--proto", "=https", "--proto-redir", "=https",
+                  "--connect-timeout", "15", "--max-time", "3600", "--max-filesize", "4294967296", "--retry",
+                  "2", "-o", moria_zip, i.source_url});
+         auto moria_hash = capture({"sha256sum", "--", moria_zip});
+         if (!moria_hash.starts_with(i.source_digest + " "))
+             throw runtime_error("IFDA moria 源码 SHA256 校验失败");
+         auto moria_root = root / "moria-source";
+         fs::create_directories(moria_root);
+         checked({"unzip", "-q", moria_zip, "-d", moria_root});
+         fs::remove(moria_zip);
+         fs::path moria_source;
+         for (auto &entry : fs::recursive_directory_iterator(moria_root))
+             if (entry.is_regular_file() && entry.path().filename() == "CMakeLists.txt" &&
+                 fs::is_regular_file(entry.path().parent_path() / "src/main.cpp")) {
+                 moria_source = entry.path().parent_path();
+                 break;
+             }
+         if (moria_source.empty())
+             throw runtime_error("IFDA moria 源码不完整");
+         auto moria_build = source / "moria/build";
+         fs::create_directories(moria_build);
+         progress("构建 IFDA · moria");
+         checked({"cmake", "-S", moria_source.string(), "-B", moria_build.string(), "-DCMAKE_BUILD_TYPE=Release",
+                  "-DMORIA_OPTIONAL_CODECS=ON"});
+         checked({"cmake", "--build", moria_build.string(), "--parallel"});
+         auto moria_bin = moria_build / "moria";
+         if (!fs::is_regular_file(moria_bin) || run({moria_bin, "--version"}, true))
+             throw runtime_error("IFDA moria 构建结果不可用");
+         auto venv = source / ".venv";
+         progress("安装 IFDA · Python 虚拟环境");
+         checked({"python3", "-m", "venv", venv.string()});
+         auto python = venv / "bin/python";
+         checked({python.string(), "-m", "pip", "install", "--no-input", "--disable-pip-version-check",
+                  "--progress-bar", "off", "-e", source.string(), "gsutil"});
+         auto py_entry = venv / "bin/ifda";
+         if (!fs::is_regular_file(py_entry) && !fs::is_symlink(py_entry))
+             throw runtime_error("IFDA Python 入口缺失");
+         progress("构建 IFDA · Go 服务");
+         auto service_dir = source / "service";
+         auto service_build = stage.path / "ifda-service.bin";
+         checked({"go", "-C", service_dir.string(), "build", "-o", service_build.string(), "."});
+         if (!fs::is_regular_file(service_build) || access(service_build.c_str(), X_OK))
+             throw runtime_error("IFDA Go 服务构建结果不可用");
+         auto venv_bin = (venv / "bin").string();
+         auto ifda_launcher = "#!/bin/sh\nexport IFDA_PYTHON=" +
+                              shell_quote(python.string()) + "\nexport IFDA_MORIA=" +
+                              shell_quote(moria_bin.string()) + "\nexport PATH=" +
+                              shell_quote(venv_bin) + ":\"$PATH\"\nexec " +
+                              shell_quote(py_entry.string()) + " \"$@\"\n";
+         auto service_launcher = "#!/bin/sh\nexport IFDA_PYTHON=" +
+                                 shell_quote(python.string()) + "\nexport IFDA_MORIA=" +
+                                 shell_quote(moria_bin.string()) + "\nexport PATH=" +
+                                 shell_quote(venv_bin) + ":\"$PATH\"\nexec " +
+                                 shell_quote(service_build.string()) + " -core " +
+                                 shell_quote(source.string()) + " \"$@\"\n";
+         write_file(root / "ifda", ifda_launcher, 0700);
+         write_file(root / "ifda-service", service_launcher, 0700);
+     }
     std::vector<Entry> links;
-    Strings commands{i.binary};
-    if (i.id == "yazi" && executable("ya").empty())
-        commands.push_back("ya");
-    if (i.id == "uv" && executable("uvx").empty())
-        commands.push_back("uvx");
-    if (i.id == "libc-tool")
-        commands.push_back("libc_tool");
+    if (commands.empty()) {
+        commands.push_back(i.binary);
+        if (i.id == "yazi" && executable("ya").empty())
+            commands.push_back("ya");
+        if (i.id == "uv" && executable("uvx").empty())
+            commands.push_back("uvx");
+         if (i.id == "libc-tool")
+             commands.push_back("libc_tool");
+         if (i.id == "ifda")
+             commands.push_back("ifda-service");
+    }
     for (auto &name : commands) {
         auto filename = i.id == "gdu" ? "gdu_linux_" + s.arch : name;
-        fs::path bin;
-        for (auto &entry : fs::recursive_directory_iterator(root))
-            if (entry.path().filename() == filename && fs::is_regular_file(entry.symlink_status())) {
-                bin = entry.path();
-                break;
-            }
+        fs::path bin = root / filename;
+        if (!fs::is_regular_file(fs::symlink_status(bin))) {
+            bin.clear();
+            for (auto &entry : fs::recursive_directory_iterator(root))
+                if (entry.path().filename() == filename && fs::is_regular_file(entry.symlink_status())) {
+                    bin = entry.path();
+                    break;
+                }
+        }
         if (bin.empty() || (!i.verify.empty() && run({bin, i.verify}, true)))
             throw runtime_error("发行包不可用：" + name);
         links.push_back({bin, s.bin / name});
@@ -609,7 +712,7 @@ bool expose(const System &s, const Item &i) {
 }
 } // namespace sl
 export namespace sl {
-void install(const System &s, const std::vector<Step> &steps) {
+void prepare_manager(const System &s) {
     if (s.manager == "apt") {
         bool lists = false;
         fs::path dir = "/var/lib/apt/lists";
@@ -621,54 +724,42 @@ void install(const System &s, const std::vector<Step> &steps) {
     }
     if (s.manager == "pacman" && !fs::exists("/var/lib/pacman/sync/core.db"))
         admin({"pacman", "-Sy", "--noconfirm"});
-    std::vector<const Item *> pending;
-    auto flush = [&] {
-        Strings names;
-        for (auto *i : pending) {
-            if (!std::ranges::contains(names, i->pkg))
-                names.push_back(i->pkg);
-            // Debian now splits the CLI from docker.io; older releases bundle both.
-            if (i->id == "docker" && s.manager == "apt") {
-                Item cli;
-                cli.pkg = "docker-cli";
-                if (available(s, cli))
-                    names.push_back(cli.pkg);
-            }
+}
+
+bool needs_download(const System &s, const Step &step) {
+    const auto &i = step.item;
+    return !i.digest.empty() && executable(i.alias).empty() && (step.upstream || !available(s, i));
+}
+
+void install_one(const System &s, const Step &step, const fs::path &download = {}) {
+    const auto &i = step.item;
+    if (installed(s, i) || expose(s, i))
+        return;
+    if (i.id == "ida") {
+        ida_install(s);
+        if (!installed(s, i))
+            throw runtime_error("安装后未找到 IDA 可执行文件");
+    } else if (i.id == "burpsuite") {
+        burpsuite_install(s, i);
+    } else if (!i.npm.empty()) {
+        npm_install(s, i);
+    } else if (!download.empty() || needs_download(s, step)) {
+        release(s, i, download);
+    } else {
+        Strings names{i.pkg};
+        // Debian now splits the CLI from docker.io; older releases bundle both.
+        if (i.id == "docker" && s.manager == "apt") {
+            Item cli;
+            cli.pkg = "docker-cli";
+            if (available(s, cli))
+                names.push_back(cli.pkg);
         }
         native(s, names);
-        for (auto *i : pending)
-            if (!installed(s, *i) && !expose(s, *i)) {
-                if (i->digest.empty())
-                    throw runtime_error("安装后未找到：" + i->id);
-                release(s, *i);
-            }
-        pending.clear();
-    };
-    for (auto &step : steps) {
-        auto &i = step.item;
-        if (installed(s, i) || expose(s, i))
-            continue;
-        if (i.id == "ida") {
-            flush();
-            ida_install(s);
-            if (!installed(s, i))
-                throw runtime_error("安装后未找到 IDA 可执行文件");
-            continue;
-        }
-        if (i.id == "burpsuite") {
-            flush();
-            burpsuite_install(s, i);
-            continue;
-        }
-        if (!i.npm.empty()) {
-            flush();
-            npm_install(s, i);
-        } else if (step.upstream || (!i.digest.empty() && !available(s, i))) {
-            flush();
+        if (!installed(s, i) && !expose(s, i)) {
+            if (i.digest.empty())
+                throw runtime_error("安装后未找到：" + i.id);
             release(s, i);
-        } else
-            pending.push_back(&i);
+        }
     }
-    flush();
 }
 } // namespace sl

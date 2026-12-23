@@ -1,0 +1,7 @@
+id = "fontconfig"
+name = "Fontconfig"
+category = "terminal"
+description = "管理字体匹配与回退规则"
+binary = "fc-match"
+order = 120
+homepage = "https://www.freedesktop.org/wiki/Software/fontconfig/"

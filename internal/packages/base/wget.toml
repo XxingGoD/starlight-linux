@@ -1,0 +1,6 @@
+id = "wget"
+name = "Wget"
+category = "base"
+description = "下载文件，支持断点续传"
+order = -350
+homepage = "https://www.gnu.org/software/wget/"

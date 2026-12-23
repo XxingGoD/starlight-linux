@@ -1,0 +1,8 @@
+id = "libnotify"
+name = "libnotify"
+category = "cli"
+description = "用 notify-send 发送桌面通知"
+binary = "notify-send"
+apt = "libnotify-bin"
+order = 290
+homepage = "https://gitlab.gnome.org/GNOME/libnotify"

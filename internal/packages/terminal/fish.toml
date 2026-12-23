@@ -1,0 +1,6 @@
+id = "fish"
+name = "fish"
+category = "terminal"
+description = "带自动建议和语法高亮的交互式 Shell"
+order = -270
+homepage = "https://fishshell.com/"

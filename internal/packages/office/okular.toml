@@ -1,0 +1,6 @@
+id = "okular"
+name = "Okular"
+category = "office"
+description = "阅读和批注 PDF 等文档"
+order = 70
+homepage = "https://apps.kde.org/okular/"

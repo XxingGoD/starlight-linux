@@ -1,0 +1,7 @@
+id = "npm"
+name = "npm"
+category = "development"
+description = "Node.js 软件包管理器"
+deps = ["nodejs"]
+order = -70
+homepage = "https://github.com/npm/cli"

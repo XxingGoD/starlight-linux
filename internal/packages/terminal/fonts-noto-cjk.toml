@@ -1,0 +1,9 @@
+id = "fonts-noto-cjk"
+name = "Noto CJK"
+category = "terminal"
+description = "中文、日文和韩文字体"
+binary = ""
+arch = "noto-fonts-cjk"
+fedora = "google-noto-sans-cjk-vf-fonts"
+order = 130
+homepage = "https://github.com/notofonts/noto-cjk"

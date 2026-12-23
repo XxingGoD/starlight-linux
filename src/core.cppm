@@ -126,6 +126,19 @@ fs::path executable(std::string_view name) {
     return {};
 }
 bool interactive() { return isatty(0) && isatty(1); }
+bool confirm(bool yes) {
+    if (yes)
+        return true;
+    if (!interactive())
+        throw runtime_error("非交互运行请先 --dry-run，确认后添加 --yes");
+    std::cout << "\n  执行上述操作？ [y/N] ";
+    std::string a;
+    getline(std::cin, a);
+    if (a == "y" || a == "Y" || a == "yes" || a == "是")
+        return true;
+    std::cout << "  已取消。\n";
+    return false;
+}
 bool color() { return !getenv("NO_COLOR") && env("TERM") != "dumb" && isatty(1); }
 int width() {
     winsize ws{};
@@ -208,7 +221,7 @@ System detect() {
     return s;
 }
 // Pass argv directly, including user filenames. Never concatenate a shell command.
-int run(const Strings &args, bool quiet = false, std::string *output = nullptr) {
+int run(const Strings &args, bool quiet = false, std::string *output = nullptr, int input = -1) {
     std::vector<char *> argv;
     for (auto &a : args)
         argv.push_back(const_cast<char *>(a.c_str()));
@@ -225,6 +238,8 @@ int run(const Strings &args, bool quiet = false, std::string *output = nullptr) 
         throw runtime_error("启动进程失败");
     }
     if (!pid) {
+        if (input >= 0 && dup2(input, STDIN_FILENO) < 0)
+            _exit(126);
         if (quiet) {
             int d = open("/dev/null", O_WRONLY);
             dup2(d, 1);

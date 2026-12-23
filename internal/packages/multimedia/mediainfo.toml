@@ -1,0 +1,6 @@
+id = "mediainfo"
+name = "MediaInfo"
+category = "multimedia"
+description = "显示音视频文件的编码、轨道和封装信息"
+order = 40
+homepage = "https://mediaarea.net/en/MediaInfo"

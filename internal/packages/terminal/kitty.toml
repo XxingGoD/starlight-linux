@@ -1,0 +1,6 @@
+id = "kitty"
+name = "kitty"
+category = "terminal"
+description = "支持图像与 GPU 加速的终端模拟器"
+order = -250
+homepage = "https://sw.kovidgoyal.net/kitty/"

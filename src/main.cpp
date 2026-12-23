@@ -12,23 +12,13 @@ import starlight.packages;
 import starlight.plugins;
 import starlight.deploy;
 import starlight.presets;
+import starlight.preview;
 import starlight.ui;
 import starlight.environment;
+import starlight.lifecycle;
+import starlight.tasks;
 
 namespace sl {
-bool confirm(bool yes) {
-    if (yes)
-        return true;
-    if (!interactive())
-        throw runtime_error("非交互运行请先 --dry-run，确认后添加 --yes");
-    std::cout << "\n  执行上述操作？ [y/N] ";
-    std::string a;
-    getline(std::cin, a);
-    if (a == "y" || a == "Y" || a == "yes" || a == "是")
-        return true;
-    std::cout << "  已取消。\n";
-    return false;
-}
 PlanInput profile(const std::string &id) {
     PlanInput m;
     if (id.empty())
@@ -61,7 +51,7 @@ PlanInput profile(const std::string &id) {
     if (id == "security") {
         m.packages.insert(m.packages.end(),
                           {"ida", "libc-tool", "pwncli", "radare2", "ghidra", "jadx", "android-tools", "imhex",
-                           "binwalk", "exploitdb", "metasploit", "ropper", "capstone", "z3", "unicorn",
+                           "binwalk", "ifda", "exploitdb", "metasploit", "ropper", "capstone", "z3", "unicorn",
                            "keystone", "pyelftools", "ceccomp", "strace", "lldb", "rr", "afl++", "pbtk",
                            "joern", "nmap", "netcat", "socat", "proxychains-ng", "gost", "wireshark",
                            "tshark", "tcpdump", "sqlmap", "gobuster", "fscan", "srk-toolbox", "antsword",
@@ -81,7 +71,7 @@ PlanInput profile(const std::string &id) {
 }
 int start(int argc, char **argv) {
     CLI::App cli{"Starlight Linux · 终端环境安装器，默认进入交互向导", "starlight"};
-    cli.set_version_flag("-v,--version", "starlight 0.5.5");
+    cli.set_version_flag("-v,--version", "starlight 0.5.9");
     cli.set_help_flag("-h,--help", "查看帮助");
     bool plain = false, yes = false, dry = false, full = false, one = false;
     bool listResources = false, viewConfig = false, exportScripts = false, withDeps = false,
@@ -99,16 +89,48 @@ int start(int argc, char **argv) {
     diagnosis->add_option("names", args);
     auto paths = sub("path", "输出去重的 PATH，保留首个绝对路径并将用户命令目录置顶");
     paths->add_option("--shell", shell, "生成 sh / bash / zsh / fish 环境语句，不写入启动文件");
-    auto plugin = sub("plugin", "管理本地软件插件（每个原生软件一个 TOML 文件）");
+    auto plugin = sub("plugin", "管理软件定义和索引，不卸载软件");
     plugin->require_subcommand(0, 1);
     plugin->add_subcommand("example", "输出可直接使用的 tree 软件描述文件");
     plugin->add_subcommand("dir", "显示本地插件目录");
+    plugin->add_subcommand("spec", "查看描述格式、兼容范围及索引配置");
+    plugin->add_subcommand("sources", "查看软件索引来源与优先级");
+    plugin->add_subcommand("doctor", "诊断插件格式、冲突和依赖")->add_option("paths", args);
+    auto refresh = plugin->add_subcommand("update", "校验并切换软件索引");
+    auto plugin_id = [&](const char *name, const char *help) {
+        plugin->add_subcommand(name, help)->add_option("id", args)->expected(1)->required();
+    };
+    plugin_id("new", "生成可校验的 TOML 模板，不覆盖文件");
+    plugin_id("info", "查看插件元数据、来源与依赖");
+    plugin_id("enable", "启用本地插件");
+    plugin_id("disable", "停用本地插件，保留定义和已安装的软件");
     plugin->add_subcommand("list", "查看已注册的插件和当前平台的包名");
     plugin->add_subcommand("check", "只读校验本地索引及可选的文件或目录")->add_option("paths", args);
     plugin->add_subcommand("add", "校验并注册文件或目录，不安装软件、不覆盖已有条目")
         ->add_option("paths", args)->required();
-    plugin->add_subcommand("remove", "按 ID 移除本地插件，不卸载软件")
-        ->add_option("id", args)->expected(1)->required();
+    plugin_id("remove", "按 ID 移除本地插件，不卸载软件");
+    auto info = sub("info", "查看软件版本、来源、位置和管理归属");
+    info->add_option("id", args)->expected(1)->required();
+    auto present = sub("installed", "列出已安装软件及管理归属");
+    auto outdated = sub("outdated", "列出有可用更新的软件");
+    auto history = sub("history", "查看软件操作历史");
+    auto update = sub("update", "更新 Starlight 管理的软件");
+    update->add_option("packages", args);
+    auto remove = sub("remove", "卸载 Starlight 管理的软件，保留插件定义");
+    remove->add_option("packages", args)->required();
+    auto task = sub("task", "安装任务、日志与安全断点恢复");
+    task->require_subcommand(0, 1);
+    task->add_subcommand("list", "列出安装任务");
+    auto task_action = [&](const char *name, const char *help) {
+        auto cmd = task->add_subcommand(name, help);
+        cmd->add_option("id", args, "默认为最近一次任务")->expected(0, 1);
+        return cmd;
+    };
+    task_action("log", "查看任务日志与路径");
+    task_action("pause", "请求在安全边界暂停，等待当前系统事务结束");
+    task_action("cancel", "取消剩余任务，不回滚已完成项目");
+    auto resume = task_action("resume", "从上一个确认点继续");
+    auto retry = task_action("retry", "仅重跑失败项目及因依赖失败而跳过的项目");
     auto find = sub("search", "搜索软件（也可用 list）")->alias("list");
     find->add_option("keywords", args, "二级分类支持多词同时匹配，例如：本地调试 gdb");
     find->add_flag("--categories", listCategories, "列出匹配的分类路径、名称和项目数");
@@ -136,9 +158,16 @@ int start(int argc, char **argv) {
     auto rollback = sub("restore", "恢复指定备份，默认 latest")->alias("rollback");
     rollback->add_option("id", args)->expected(0, 1);
     cli.require_subcommand(0, 1);
-    for (auto c : {&cli, setup, preview, configs, scripts, apps, add, applyfile, get, rollback})
+    TaskOptions options;
+    for (auto c : {&cli, setup, configs, scripts, apps, add, applyfile, resume, retry}) {
+        c->add_option("--jobs", options.jobs, "独立下载并发上限，默认 3")->check(CLI::Range(1, 8));
+        c->add_option("--retries", options.retries, "下载失败重试次数，默认 2")->check(CLI::Range(0, 3));
+    }
+    for (auto c : {&cli, setup, preview, configs, scripts, apps, add, applyfile, get, rollback,
+                   update, remove, refresh, resume, retry})
         c->add_flag("--dry-run", dry, "只读预览");
-    for (auto c : {&cli, setup, configs, scripts, apps, add, applyfile, rollback})
+    for (auto c : {&cli, setup, configs, scripts, apps, add, applyfile, rollback,
+                   update, remove, refresh, resume, retry})
         c->add_flag("-y,--yes", yes, "跳过确认");
     for (auto c : {&cli, setup, preview, apps, find})
         c->add_option("--category", category, "分类路径，例如 security 或 security/debug");
@@ -175,7 +204,7 @@ int start(int argc, char **argv) {
     auto s = detect();
     if (*plugin) {
         const auto actions = plugin->get_subcommands();
-        return plugin_command(s, actions.empty() ? "list" : actions.front()->get_name(), args);
+        return plugin_command(s, actions.empty() ? "list" : actions.front()->get_name(), args, dry, yes);
     }
     if (*diagnosis) {
         doctor(s, args);
@@ -248,7 +277,7 @@ int start(int argc, char **argv) {
         if (args.empty())
             throw runtime_error("请指定要查看的配置");
         for (auto &id : args)
-            std::cout << preview_config(s, id, color());
+            preview_config(s, id).print(color());
         return 0;
     }
     if (listResources) {
@@ -261,6 +290,19 @@ int start(int argc, char **argv) {
     }
     SoftwareCatalog software_index;
     auto &items = software_index.items;
+    if (*task && !*resume && !*retry) {
+        const auto actions = task->get_subcommands();
+        task_command(s, actions.empty() ? "list" : actions.front()->get_name(), args);
+        return 0;
+    }
+    for (auto c : {info, present, outdated, history, update, remove}) {
+        if (!*c)
+            continue;
+        if (c != history)
+            software_index.load(s);
+        lifecycle(s, items, c->get_name(), args, dry, yes);
+        return 0;
+    }
     if (*find) {
         std::string query;
         for (const auto &arg : args) {
@@ -284,7 +326,7 @@ int start(int argc, char **argv) {
             } else {
                 std::cout << (i.installed ? "[✓] " : "[ ] ") << i.category << '\t' << i.id << '\t'
                           << i.name << " · " << i.description
-                          << (software_index.pages.contains(i.id) ? " · 本地插件" : "") << '\t' << i.homepage << '\n';
+                          << (i.origin == "内置" ? "" : " · " + i.origin) << '\t' << i.homepage << '\n';
             }
         }
         if (!found)
@@ -299,7 +341,9 @@ int start(int argc, char **argv) {
     m.with_deps = withDeps;
     if (!scriptIds.empty())
         m.scripts = std::move(scriptIds);
-    if (*applyfile)
+    if (*task)
+        m = resume_plan(s, args, bool(*retry), options);
+    else if (*applyfile)
         m = manifest(s, args.at(0));
     else if (*configs)
         m.configs = args;
@@ -328,7 +372,7 @@ int start(int argc, char **argv) {
             const bool wizard = !resourcesOnly && !*apps && category.empty();
             if (*configs || wizard)
                 personal = filter(choices(false, &s));
-            if (*scripts)
+            if (*scripts || wizard)
                 tools = filter(choices(true, &s));
             auto selected = choose(s, software, personal, tools, category,
                                    [&](const std::string &id) { return preview_config(s, id); });
@@ -342,12 +386,13 @@ int start(int argc, char **argv) {
     if (!m.packages.empty() && items.empty())
         software_index.load(s);
     auto steps = plan(s, items, m.packages);
+    validate_resume(s, steps, options);
     header();
     bool pending = false;
     for (auto &step : steps) {
         pending |= !step.item.installed;
         std::cout << (step.item.installed ? "  ✓ " : "  + ") << step.item.id << "  " << step.source
-                  << (software_index.pages.contains(step.item.id) ? " · 本地插件" : "") << '\n';
+                  << (step.item.origin == "内置" ? "" : " · " + step.item.origin) << '\n';
     }
     const bool highlight = color();
     for (size_t k = 0; k < dest.size(); ++k) {
@@ -373,23 +418,20 @@ int start(int argc, char **argv) {
         progress("仅预览 · 未执行安装或部署。");
         return 0;
     }
-    if (!pending && dest.empty()) {
+    if (!pending && dest.empty() && !*task) {
         progress("已满足软件要求。");
         return 0;
     }
     if (!confirm(yes))
         return 0;
     Lock lock(s.state);
-    size_t n = 0, total = int(pending) + int(!dest.empty());
-    if (pending) {
-        meter(n++, total, "安装软件及依赖");
-        install(s, steps);
-    }
-    if (!dest.empty()) {
-        meter(n++, total, "准备并部署配置与脚本");
+    if (!steps.empty())
+        run_tasks(s, m, steps, dest, options);
+    else {
+        meter(0, 1, "准备并部署配置与脚本");
         configure(s, m, dest);
+        meter(1, 1, "完成");
     }
-    meter(n, total, "完成");
     if ((pending || m.bootstrap || !m.scripts.empty()) &&
         !(":" + old + ":").contains(":" + s.bin.string() + ":"))
         progress("请将以下目录放在 PATH 首位：" + s.bin.string());

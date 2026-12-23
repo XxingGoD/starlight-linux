@@ -1,0 +1,10 @@
+id = "fastfetch"
+name = "Fastfetch"
+category = "cli"
+description = "显示系统、硬件与桌面环境摘要"
+order = 160
+
+[release]
+path = "fastfetch-cli/fastfetch/releases/download/2.73.1/fastfetch-linux-{mixed}-polyfilled.tar.gz"
+amd64 = "62e95406f8d54af8ecdffad047a6c14db418d462bdf38b2731aa277f0d4b631a"
+arm64 = "412f9ba9f96db80d23d4dc36d56a4452d65bff47daf88d2bf2e5918d99c225c1"

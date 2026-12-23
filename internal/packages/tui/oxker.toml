@@ -1,0 +1,10 @@
+id = "oxker"
+name = "Oxker"
+category = "tui"
+description = "查看容器、指标和日志，需可用的 Docker API"
+order = 370
+
+[release]
+path = "mrjackwills/oxker/releases/download/v0.14.0/oxker_linux_{arch}.tar.gz"
+amd64 = "9537d9e0a77ac341308cc1400fbac6455fd2f76ec78f58f85d171241a72ba395"
+arm64 = "6b2b8cff887a91d7c0d35f650a3e426c1456dad5027bf5166c37dc00c1371768"

@@ -1,0 +1,6 @@
+id = "thunderbird"
+name = "Thunderbird"
+category = "office"
+description = "管理邮件、日历与通讯录"
+order = 90
+homepage = "https://www.thunderbird.net/"

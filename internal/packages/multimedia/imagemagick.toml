@@ -1,0 +1,9 @@
+id = "imagemagick"
+name = "ImageMagick"
+category = "multimedia"
+description = "在命令行转换与合成图片"
+binary = "magick"
+alternative = "convert"
+fedora = "ImageMagick"
+order = 340
+homepage = "https://imagemagick.org/"

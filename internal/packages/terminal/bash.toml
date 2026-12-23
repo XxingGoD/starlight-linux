@@ -1,0 +1,6 @@
+id = "bash"
+name = "Bash"
+category = "terminal"
+description = "GNU 命令解释器与脚本运行环境"
+order = 100
+homepage = "https://www.gnu.org/software/bash/"

@@ -1,0 +1,8 @@
+id = "docker"
+name = "Docker Engine"
+category = "containers"
+description = "Docker 容器引擎与客户端，不主动启用服务或修改用户组"
+apt = "docker.io"
+fedora = "moby-engine"
+order = 510
+homepage = "https://docs.docker.com/engine/"

@@ -1,0 +1,10 @@
+id = "claude"
+name = "Claude Code"
+category = "ai"
+description = "Anthropic 编程助手，需 Node.js ≥ 18，安装后自行登录"
+deps = ["npm"]
+order = 490
+homepage = "https://github.com/anthropics/claude-code"
+
+[release]
+npm = "@anthropic-ai/claude-code@2.1.355"

@@ -1,0 +1,13 @@
+id = "docker-compose"
+name = "Docker Compose"
+category = "containers"
+description = "用 Compose 文件编排多容器应用"
+deps = ["docker"]
+ubuntu = "docker-compose-v2"
+order = 520
+
+[release]
+raw = true
+path = "docker/compose/releases/download/v5.8.1/docker-compose-linux-{arch}"
+amd64 = "cf2713394ca63900da5d00e0be12045634cea93a504e1ab2f2ae24eed7f2d359"
+arm64 = "e169103deb35aa6633a78eca0a2a0658275d573dd689a33c839c71badfa00cce"

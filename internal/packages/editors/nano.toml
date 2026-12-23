@@ -1,0 +1,6 @@
+id = "nano"
+name = "GNU nano"
+category = "editors"
+description = "带快捷键提示的轻量终端编辑器"
+order = -10
+homepage = "https://www.nano-editor.org/"

@@ -1,0 +1,9 @@
+id = "libvirt"
+name = "libvirt"
+category = "virtualization"
+description = "管理虚拟机与虚拟网络，含 virsh 客户端"
+binary = "virsh"
+apt = "libvirt-clients"
+fedora = "libvirt-client"
+order = 560
+homepage = "https://libvirt.org/"

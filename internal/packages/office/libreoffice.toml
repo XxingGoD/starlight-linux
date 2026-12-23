@@ -1,0 +1,7 @@
+id = "libreoffice"
+name = "LibreOffice"
+category = "office"
+description = "编辑文档、电子表格和演示文稿"
+arch = "libreoffice-fresh"
+order = 60
+homepage = "https://www.libreoffice.org/"

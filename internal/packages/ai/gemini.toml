@@ -1,0 +1,10 @@
+id = "gemini"
+name = "Gemini CLI"
+category = "ai"
+description = "Google 编程助手，需 Node.js ≥ 20，安装后自行登录"
+deps = ["npm"]
+order = 500
+homepage = "https://github.com/google-gemini/gemini-cli"
+
+[release]
+npm = "@google/gemini-cli@0.74.1"

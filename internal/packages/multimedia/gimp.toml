@@ -1,0 +1,6 @@
+id = "gimp"
+name = "GIMP"
+category = "multimedia"
+description = "编辑照片、图层和位图图像"
+order = 50
+homepage = "https://www.gimp.org/"

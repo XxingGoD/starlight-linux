@@ -1,0 +1,6 @@
+id = "vlc"
+name = "VLC"
+category = "multimedia"
+description = "播放本地媒体和网络视频流"
+order = 30
+homepage = "https://www.videolan.org/vlc/"

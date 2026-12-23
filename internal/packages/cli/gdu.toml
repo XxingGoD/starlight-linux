@@ -1,0 +1,10 @@
+id = "gdu"
+name = "gdu"
+category = "cli"
+description = "浏览目录与文件的磁盘占用"
+order = 180
+
+[release]
+path = "dundee/gdu/releases/download/v6.0.0/gdu_linux_{goarch}.tgz"
+amd64 = "a65ac69f50eba435e3a095e1e83a6749e1c90674773c471887050bee9ea21e66"
+arm64 = "27c15cf3a7c6d85076e948f02db914501302a91f41e57ea54a7627479900d217"

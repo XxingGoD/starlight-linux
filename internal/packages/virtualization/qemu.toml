@@ -1,0 +1,12 @@
+id = "qemu"
+name = "QEMU"
+category = "virtualization"
+description = "模拟本机架构的完整计算机，可配合 KVM 使用"
+binary = "qemu-system-x86_64"
+arm64_binary = "qemu-system-aarch64"
+package = "qemu-system-x86"
+arm64_package = "qemu-system-aarch64"
+arm64_apt = "qemu-system-arm"
+deps = ["qemu-img"]
+order = 550
+homepage = "https://www.qemu.org/"

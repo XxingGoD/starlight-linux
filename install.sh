@@ -25,10 +25,18 @@ if [[ -n $archive ]]; then
   dest=$dir/$asset
 else
   case $(uname -sm) in
-    'Linux x86_64') asset=starlight-linux-amd64; digest=7395d71e0f560be57ba2508513631c62311d7149b6a38113b3b8d3b140275c56 ;;
-    'Linux aarch64'|'Linux arm64') asset=starlight-linux-arm64; digest=3fac07b27e062aa779ebbbcf7db4a064cf6d280006d8d30c0ebd447dff101efb ;;
+    'Linux x86_64')
+      asset=starlight-linux-amd64
+      digest=7395d71e0f560be57ba2508513631c62311d7149b6a38113b3b8d3b140275c56
+      local_digest=690452b70faba295eefdaca46357eecdff05074ecf171edd33fc049a19840744 ;;
+    'Linux aarch64'|'Linux arm64')
+      asset=starlight-linux-arm64
+      digest=3fac07b27e062aa779ebbbcf7db4a064cf6d280006d8d30c0ebd447dff101efb
+      local_digest=305f4cd0b2a40a08e0e25b9b8d50829c1a6ad92fdfc8308a7464f9bd7c360138 ;;
     *) echo '需要 Linux x86_64 或 ARM64。' >&2; exit 1 ;;
   esac
+  # dist/ is v0.5.9. Keep the published download and source pins until release.
+  if [[ -n $local_dir ]]; then digest=$local_digest; fi
   dir=${XDG_BIN_HOME:-$HOME/.local/bin}
   [[ $dir == /* ]] || { echo 'XDG_BIN_HOME 必须是绝对路径。' >&2; exit 1; }
   dest=$dir/starlight

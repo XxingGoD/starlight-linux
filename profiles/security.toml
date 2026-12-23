@@ -3,6 +3,7 @@ mode = "link"
 configs = ["ida"]
 packages = [
     "ida", "libc-tool", "pwncli", "radare2", "ghidra", "jadx", "android-tools", "imhex", "binwalk",
+    "ifda",
     "exploitdb", "metasploit", "ropper", "capstone", "z3", "unicorn", "keystone",
     "pyelftools", "ceccomp", "strace", "lldb", "rr", "afl++", "pbtk", "joern",
     "nmap", "netcat", "socat", "proxychains-ng", "gost", "wireshark", "tshark",

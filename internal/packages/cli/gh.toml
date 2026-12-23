@@ -1,0 +1,13 @@
+id = "gh"
+name = "GitHub CLI"
+category = "cli"
+description = "管理 GitHub 仓库、议题与合并请求"
+arch = "github-cli"
+deps = ["git"]
+order = 250
+homepage = "https://cli.github.com/"
+
+[release]
+path = "cli/cli/releases/download/v2.108.0/gh_2.108.0_linux_{goarch}.tar.gz"
+amd64 = "09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e"
+arm64 = "46bb1b078dc84ce817b6a14dc1eeb3e1d7c7e6c16f61a84b73ed8a2f4466df02"

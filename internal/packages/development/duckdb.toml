@@ -1,0 +1,11 @@
+id = "duckdb"
+name = "DuckDB"
+category = "development"
+description = "通过 SQL 查询本地 CSV、JSON 和 Parquet 文件"
+order = -50
+homepage = "https://duckdb.org/"
+
+[release]
+path = "duckdb/duckdb/releases/download/v2.0.1/duckdb-cli-linux-{goarch}.tar.gz"
+amd64 = "b676268be4d39e4e41a904442c9796c9914e645cc085c7505f048f2c992b5eca"
+arm64 = "84e37891fcc45c887e30220f51a4914995cd8174139e87f8efd311ac83c956a7"

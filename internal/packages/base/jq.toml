@@ -1,0 +1,6 @@
+id = "jq"
+name = "jq"
+category = "base"
+description = "在命令行查询与转换 JSON 数据"
+order = -330
+homepage = "https://jqlang.github.io/jq/"

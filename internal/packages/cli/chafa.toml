@@ -1,0 +1,6 @@
+id = "chafa"
+name = "Chafa"
+category = "cli"
+description = "在终端中渲染图片"
+order = 240
+homepage = "https://hpjansson.org/chafa/"

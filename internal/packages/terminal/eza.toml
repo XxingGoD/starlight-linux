@@ -1,0 +1,10 @@
+id = "eza"
+name = "eza"
+category = "terminal"
+description = "显示目录树、图标和 Git 状态"
+order = -180
+
+[release]
+path = "eza-community/eza/releases/download/v0.23.5/eza_{arch}-unknown-linux-gnu.tar.gz"
+amd64 = "35c70c5c43c29108075e58b893234c67ef585f0b53a7eaf8e9e7d4eec9f339b4"
+arm64 = "40b87ae8628aa2ff0f0d2dc24ab52f689631366385c3da630bae745671fd71ec"

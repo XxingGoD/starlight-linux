@@ -1,0 +1,11 @@
+id = "clice"
+name = "clice"
+category = "cpp"
+description = "支持 C++ 模块的语言服务器，通过 clice serve 启动"
+order = 430
+
+[release]
+upstream = true
+path = "clice-io/clice/releases/download/v1.2.0/clice-1.2.0.{arch}-unknown-linux-musl.tar.gz"
+amd64 = "4b1963ab4ed1cf976142d271a03d566805ccae3c97b6a52bc76eea8d1f84708d"
+arm64 = "996d11f3932367ee2dfe24797170e298bad9d220d4b39958d2b18b964b1634ed"

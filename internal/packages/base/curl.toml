@@ -1,0 +1,6 @@
+id = "curl"
+name = "curl"
+category = "base"
+description = "传输文件与请求网络接口"
+order = -360
+homepage = "https://curl.se/"

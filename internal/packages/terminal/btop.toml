@@ -1,0 +1,6 @@
+id = "btop"
+name = "btop"
+category = "terminal"
+description = "交互查看进程和系统资源占用"
+order = -160
+homepage = "https://github.com/aristocratos/btop"

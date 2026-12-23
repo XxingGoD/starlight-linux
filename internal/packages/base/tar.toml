@@ -1,0 +1,6 @@
+id = "tar"
+name = "GNU tar"
+category = "base"
+description = "打包和展开归档文件"
+order = -310
+homepage = "https://www.gnu.org/software/tar/"

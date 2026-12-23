@@ -1,0 +1,6 @@
+id = "gcc"
+name = "GCC"
+category = "development"
+description = "GNU C 编译器"
+order = -130
+homepage = "https://gcc.gnu.org/"

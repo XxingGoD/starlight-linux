@@ -1,0 +1,12 @@
+id = "tldr"
+name = "Tealdeer"
+category = "cli"
+description = "通过 tldr 查询常用命令示例"
+package = "tealdeer"
+order = 200
+
+[release]
+raw = true
+path = "tealdeer-rs/tealdeer/releases/download/v1.9.1/tealdeer-linux-{arch}-musl"
+amd64 = "5a9c3f0691b9cf375ee5c99de802885f3d50498cf686a539e2ddda028eb6b4f6"
+arm64 = "247746dd2d18f0135da79b849bb6b49e45262e2fe4318adfc3082dc6ce3ee968"

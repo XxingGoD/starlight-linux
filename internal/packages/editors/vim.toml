@@ -1,0 +1,7 @@
+id = "vim"
+name = "Vim"
+category = "editors"
+description = "经典的模态文本编辑器"
+fedora = "vim-enhanced"
+order = -20
+homepage = "https://www.vim.org/"

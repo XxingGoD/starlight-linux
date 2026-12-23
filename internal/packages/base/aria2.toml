@@ -1,0 +1,7 @@
+id = "aria2"
+name = "aria2"
+category = "base"
+description = "多协议命令行下载器，支持 HTTP、FTP 与 BitTorrent"
+binary = "aria2c"
+order = -340
+homepage = "https://aria2.github.io/"

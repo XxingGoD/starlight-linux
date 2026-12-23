@@ -1,0 +1,10 @@
+id = "codex"
+name = "Codex CLI"
+category = "ai"
+description = "OpenAI 编程助手，需 Node.js ≥ 16，安装后自行登录"
+deps = ["npm"]
+order = 480
+homepage = "https://github.com/openai/codex"
+
+[release]
+npm = "@openai/codex@0.179.0"

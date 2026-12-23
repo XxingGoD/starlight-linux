@@ -1,0 +1,7 @@
+id = "trash-cli"
+name = "trash-cli"
+category = "cli"
+description = "将文件移入桌面回收站并支持恢复"
+binary = "trash-put"
+order = 230
+homepage = "https://github.com/andreafrancia/trash-cli"

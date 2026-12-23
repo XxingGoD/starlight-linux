@@ -1,0 +1,10 @@
+id = "libvirt-daemon"
+name = "libvirt 守护进程"
+category = "virtualization"
+description = "为本机虚拟化安装 libvirt 服务端，不主动启用服务"
+binary = ""
+arch = "libvirt"
+apt = "libvirt-daemon-system"
+fedora = "libvirt-daemon-kvm"
+order = 580
+homepage = "https://libvirt.org/daemons.html"

@@ -1,0 +1,8 @@
+id = "g++"
+name = "G++"
+category = "cpp"
+description = "GNU C++ 编译器与标准库"
+arch = "gcc"
+fedora = "gcc-c++"
+order = 440
+homepage = "https://gcc.gnu.org/"

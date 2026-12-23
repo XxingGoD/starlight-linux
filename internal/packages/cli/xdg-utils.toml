@@ -1,0 +1,7 @@
+id = "xdg-utils"
+name = "xdg-utils"
+category = "cli"
+description = "用默认应用打开文件和链接"
+binary = "xdg-open"
+order = 320
+homepage = "https://gitlab.freedesktop.org/xdg/xdg-utils"

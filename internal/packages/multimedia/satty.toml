@@ -1,0 +1,10 @@
+id = "satty"
+name = "Satty"
+category = "multimedia"
+description = "使用 GTK 4 标注截图并导出图片"
+order = 330
+
+[release]
+path = "Satty-org/Satty/releases/download/v0.23.1/satty-{arch}-unknown-linux-gnu.tar.gz"
+amd64 = "a1de4d34489c6ca4b7b64f40e7dde48c8c2fb8d036b4a31f1e27bf8db97aaeae"
+arm64 = "ff2fbbd7b0f9c8c103e55653fa840f3b75c4a6cb0d02c82a8b6ff4a1e32ff00e"

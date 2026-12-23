@@ -1,0 +1,11 @@
+id = "gitui"
+name = "GitUI"
+category = "tui"
+description = "在终端中暂存、提交和查看 Git 历史"
+deps = ["git"]
+order = 360
+
+[release]
+path = "gitui-org/gitui/releases/download/v0.28.1/gitui-linux-{arch}.tar.gz"
+amd64 = "f6149b9ae203397158b0c89c13cfde718e7121d3d3cd2ebc597f93d6628d9b5b"
+arm64 = "2a640da05b73e9152a7bf92bfd7c23acd9d60438f4f2cabb62357014a5fd7c28"

@@ -1,0 +1,7 @@
+id = "clang"
+name = "Clang"
+category = "cpp"
+description = "LLVM 的 C、C++ 和 Objective-C 编译器"
+deps = ["g++"]
+order = 450
+homepage = "https://clang.llvm.org/"

@@ -1,0 +1,6 @@
+id = "media-info"
+name = "media-info"
+category = "multimedia"
+description = "查看音视频元数据"
+deps = ["bash", "mediainfo"]
+order = -40

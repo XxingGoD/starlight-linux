@@ -1,0 +1,7 @@
+id = "wl-clipboard"
+name = "wl-clipboard"
+category = "cli"
+description = "通过 wl-copy 和 wl-paste 访问 Wayland 剪贴板"
+binary = "wl-copy"
+order = 280
+homepage = "https://github.com/bugaevc/wl-clipboard"

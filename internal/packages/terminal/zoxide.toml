@@ -1,0 +1,10 @@
+id = "zoxide"
+name = "zoxide"
+category = "terminal"
+description = "根据访问频率快速跳转目录"
+order = -170
+
+[release]
+path = "ajeetdsouza/zoxide/releases/download/v0.11.0/zoxide-0.11.0-{arch}-unknown-linux-musl.tar.gz"
+amd64 = "566b8401ac2bf1bb8e3c7f823fc7061624b86ad330862ba99bcebd478dce19b0"
+arm64 = "e45793bd38b9ef8aedfda080180a8e34a34ff09a66b0c01f4c610d7ef0ee1bf5"

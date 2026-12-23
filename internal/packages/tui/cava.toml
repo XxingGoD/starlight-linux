@@ -1,0 +1,6 @@
+id = "cava"
+name = "CAVA"
+category = "tui"
+description = "在终端实时显示音频频谱"
+order = 400
+homepage = "https://github.com/karlstav/cava"

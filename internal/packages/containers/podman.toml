@@ -1,0 +1,6 @@
+id = "podman"
+name = "Podman"
+category = "containers"
+description = "无需常驻守护进程的容器管理工具"
+order = 530
+homepage = "https://podman.io/"

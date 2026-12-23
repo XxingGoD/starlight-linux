@@ -1,0 +1,11 @@
+id = "mcpp"
+name = "mcpp"
+category = "cpp"
+description = "面向现代 C++ 模块的构建工具，首次构建时按需下载工具链"
+order = 420
+
+[release]
+upstream = true
+path = "mcpp-community/mcpp/releases/download/v2026.12.22.2/mcpp-2026.12.22.2-openkal-bundle.tar.gz"
+amd64 = "96c3a26e5b6f6c6443326abbbf58f417779ecbfc90994c0283ee3282a60ed005"
+arm64 = "96c3a26e5b6f6c6443326abbbf58f417779ecbfc90994c0283ee3282a60ed005"

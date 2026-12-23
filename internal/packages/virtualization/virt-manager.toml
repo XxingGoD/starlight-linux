@@ -1,0 +1,7 @@
+id = "virt-manager"
+name = "Virtual Machine Manager"
+category = "virtualization"
+description = "通过 libvirt 图形化管理本机虚拟机，需自行配置服务"
+deps = ["qemu", "libvirt", "libvirt-daemon"]
+order = 570
+homepage = "https://virt-manager.org/"

@@ -1,0 +1,8 @@
+id = "sqlite"
+name = "SQLite"
+category = "development"
+description = "在命令行读写 SQLite 数据库"
+binary = "sqlite3"
+apt = "sqlite3"
+order = -40
+homepage = "https://www.sqlite.org/"

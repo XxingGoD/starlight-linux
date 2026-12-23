@@ -1,0 +1,8 @@
+id = "go"
+name = "Go"
+category = "development"
+description = "Go 编译器和模块管理工具"
+apt = "golang-go"
+fedora = "golang"
+order = -90
+homepage = "https://go.dev/"

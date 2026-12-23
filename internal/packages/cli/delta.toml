@@ -1,0 +1,12 @@
+id = "delta"
+name = "Delta"
+category = "cli"
+description = "为 Git 差异提供语法高亮和并排显示"
+package = "git-delta"
+deps = ["git", "less"]
+order = 260
+
+[release]
+path = "dandavison/delta/releases/download/0.25.0/delta-0.25.0-{arch}-unknown-linux-gnu.tar.gz"
+amd64 = "a2d476b8091d655b8d4b5097935a01849938d16864548ac2cfd4191ebe240752"
+arm64 = "116f1fc17f8eb68a41c2fb80222b6a5ff6c864403b224b7da71eb98264df6db8"

@@ -1,0 +1,8 @@
+id = "poppler-utils"
+name = "Poppler 工具集"
+category = "cli"
+description = "提取 PDF 文本、页面和文档信息"
+binary = "pdftotext"
+arch = "poppler"
+order = 310
+homepage = "https://poppler.freedesktop.org/"

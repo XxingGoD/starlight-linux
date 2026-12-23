@@ -1,0 +1,6 @@
+id = "gzip"
+name = "gzip"
+category = "base"
+description = "压缩和解压 .gz 文件"
+order = -300
+homepage = "https://www.gnu.org/software/gzip/"

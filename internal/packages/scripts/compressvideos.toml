@@ -1,0 +1,6 @@
+id = "compressvideos"
+name = "compressvideos"
+category = "multimedia"
+description = "批量压缩视频，保留原片"
+deps = ["bash", "ffmpeg"]
+order = -30

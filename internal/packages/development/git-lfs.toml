@@ -1,0 +1,7 @@
+id = "git-lfs"
+name = "Git LFS"
+category = "development"
+description = "为 Git 仓库管理大文件"
+deps = ["git"]
+order = -60
+homepage = "https://git-lfs.com/"

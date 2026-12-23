@@ -1,0 +1,12 @@
+id = "impala"
+name = "Impala"
+category = "tui"
+description = "通过 iwd 管理无线网络，需自行启用 iwd"
+deps = ["iwd"]
+order = 380
+
+[release]
+raw = true
+path = "pythops/impala/releases/download/v0.9.0/impala-{arch}-unknown-linux-musl"
+amd64 = "8dd39cec5137277717821c48d04cfd49d95b1393c8ff342bd77e538d87684acd"
+arm64 = "7010a1b854c18e89c696d2d870c0d3e06f6dd8ce62aad6da5fd7b1d75b7f0786"

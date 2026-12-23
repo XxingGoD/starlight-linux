@@ -1,0 +1,6 @@
+id = "pandoc"
+name = "Pandoc"
+category = "office"
+description = "在 Markdown、Word 和其他文档格式间转换"
+order = 80
+homepage = "https://pandoc.org/"

@@ -1,0 +1,6 @@
+id = "lsi"
+name = "lsi"
+category = "files"
+description = "在终端中查看图片"
+deps = ["bash", "file", "chafa"]
+order = -50

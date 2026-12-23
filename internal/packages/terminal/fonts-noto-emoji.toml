@@ -1,0 +1,10 @@
+id = "fonts-noto-emoji"
+name = "Noto Color Emoji"
+category = "terminal"
+description = "彩色表情字体"
+binary = ""
+arch = "noto-fonts-emoji"
+apt = "fonts-noto-color-emoji"
+fedora = "google-noto-color-emoji-fonts"
+order = 150
+homepage = "https://github.com/googlefonts/noto-emoji"

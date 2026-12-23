@@ -1,0 +1,7 @@
+id = "nodejs"
+name = "Node.js"
+category = "development"
+description = "运行 JavaScript 应用和开发工具"
+binary = "node"
+order = -80
+homepage = "https://nodejs.org/"

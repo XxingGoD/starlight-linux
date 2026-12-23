@@ -1,0 +1,6 @@
+id = "rsync"
+name = "rsync"
+category = "base"
+description = "增量同步本地或远程目录"
+order = -280
+homepage = "https://rsync.samba.org/"

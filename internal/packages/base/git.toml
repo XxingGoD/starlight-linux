@@ -1,0 +1,6 @@
+id = "git"
+name = "Git"
+category = "base"
+description = "版本控制与仓库管理"
+order = -370
+homepage = "https://git-scm.com/"

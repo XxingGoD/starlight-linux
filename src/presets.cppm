@@ -13,6 +13,7 @@ module;
 export module starlight.presets;
 import starlight.core;
 import starlight.deploy;
+import starlight.preview;
 import starlight.packages;
 import tomlplusplus;
 
@@ -48,8 +49,29 @@ struct Resource {
         return target;
     }
 };
+} // namespace sl
+namespace sl {
+std::vector<Resource> with_scripts(std::vector<Resource> items) {
+    const auto data = toml::parse(asset("internal/packages/scripts.toml"));
+    const auto &scripts = *data["script"].as_array();
+    items.reserve(items.size() + scripts.size());
+    // The fixed scripts retain their original position at order zero.
+    auto next = std::ranges::find_if(items, &Resource::script);
+    for (const auto &row : scripts) {
+        const auto &t = *row.as_table();
+        auto id = field(t, "id");
+        if (t["order"].value_or(0) >= 0)
+            next = items.end();
+        next = items.insert(next, Resource{id, field(t, "name"), field(t, "category"),
+                                           field(t, "description"), "bin/" + id,
+                                           strings(t, "deps"), Location::Bin}) + 1;
+    }
+    return items;
+}
+} // namespace sl
+export namespace sl {
 const std::vector<Resource> &resources_list() {
-    static const std::vector<Resource> items{
+    static const auto items = with_scripts({
         {"fish", "Fish", "shell", "Vi 键位、Yazi 跳转与终端别名", "fish/config.fish", {"fish"}},
         {"bash", "Bash", "shell", "交互式 Shell 与命令补全", ".bashrc", {"bash"}, Location::Home},
         {"zsh", "Zsh", "shell", "历史、自动补全与提示符", ".zshrc", {"zsh"}, Location::Home},
@@ -109,43 +131,6 @@ const std::vector<Resource> &resources_list() {
          "Wayland 截图标注与复制",
          "satty/config.toml",
          {"satty", "wl-clipboard"}},
-        {"preview",
-         "preview",
-         "files",
-         "文本、图片、PDF 和归档预览",
-         "bin/preview",
-         {"bash", "file", "bat", "chafa", "poppler-utils", "tar", "unzip", "mediainfo",
-          "ffmpegthumbnailer"},
-         Location::Bin},
-        {"lsi", "lsi", "files", "在终端中查看图片", "bin/lsi", {"bash", "file", "chafa"}, Location::Bin},
-        {"media-info",
-         "media-info",
-         "multimedia",
-         "查看音视频元数据",
-         "bin/media-info",
-         {"bash", "mediainfo"},
-         Location::Bin},
-        {"compressvideos",
-         "compressvideos",
-         "multimedia",
-         "批量压缩视频，保留原片",
-         "bin/compressvideos",
-         {"bash", "ffmpeg"},
-         Location::Bin},
-        {"video2gif",
-         "video2gif",
-         "multimedia",
-         "视频转换为 GIF",
-         "bin/video2gif",
-         {"bash", "ffmpeg"},
-         Location::Bin},
-        {"satty-clipboard",
-         "satty-clipboard",
-         "desktop",
-         "标注剪贴板中的图片",
-         "bin/satty-clipboard",
-         {"bash", "wl-clipboard", "libnotify", "satty"},
-         Location::Bin},
         {"pwn-exp",
          "pwn-exp",
          "security",
@@ -153,14 +138,7 @@ const std::vector<Resource> &resources_list() {
          "bin/pwn-exp",
          {"bash", "python3", "pwntools"},
          Location::Bin},
-        {"timer",
-         "timer",
-         "base",
-         "终端倒计时；桌面通知可选 libnotify",
-         "bin/timer",
-         {"bash"},
-         Location::Bin},
-    };
+    });
     return items;
 }
 const Resource &resource(const std::string &id, bool script) {
@@ -352,44 +330,9 @@ bool textual_config(const std::string &data) {
     }
     return true;
 }
-std::string ansi_config(std::string_view code, const std::string &text) {
-    return "\033[" + std::string(code) + "m" + text + "\033[0m";
-}
-std::string colored_config_line(std::string_view line) {
-    if (line.empty())
-        return {};
-    auto first = line.find_first_not_of(" \t");
-    if (first == std::string_view::npos)
-        return std::string(line);
-    auto body = line.substr(first);
-    if (body.starts_with("#") || body.starts_with(";") || body.starts_with("//") ||
-        body.starts_with("--"))
-        return ansi_config("38;5;245", std::string(line));
-    auto close = body.find(']');
-    if (body.starts_with("[") && close != std::string_view::npos &&
-        body.substr(close + 1).find_first_not_of(" \t") == std::string_view::npos)
-        return ansi_config("1;38;2;224;175;104", std::string(line));
-    auto eq = body.find('=');
-    if (eq != std::string_view::npos && eq > 0) {
-        auto key = body.substr(0, eq);
-        auto end = key.size();
-        while (end > 0 && (key[end - 1] == ' ' || key[end - 1] == '\t'))
-            --end;
-        auto trimmed = key.substr(0, end);
-        if (!trimmed.empty() && trimmed.find_first_of(" \t") == std::string_view::npos) {
-            std::string out(line.substr(0, first));
-            out += ansi_config("38;2;103;221;173", std::string(trimmed));
-            out += std::string(key.substr(end));
-            out += ansi_config("38;5;244", "=");
-            out += ansi_config("38;2;230;200;120", std::string(body.substr(eq + 1)));
-            return out;
-        }
-    }
-    return std::string(line);
-}
 } // namespace sl
 export namespace sl {
-std::string preview_config(const System &s, const std::string &id, bool colored = false) {
+Preview preview_config(const System &s, const std::string &id) {
     const auto &r = resource(id, false);
     auto target = r.target(s);
     Temp stage(fs::temp_directory_path());
@@ -401,27 +344,18 @@ std::string preview_config(const System &s, const std::string &id, bool colored 
     std::ranges::sort(files);
     if (files.empty())
         throw runtime_error("配置资源为空：" + id);
-    auto tint = [&](std::string_view code, const std::string &text) {
-        return colored ? ansi_config(code, text) : text;
-    };
-    const std::string accent = "1;38;2;84;210;248";
-    const std::string green = "38;2;103;221;173";
-    const std::string muted = "38;5;245";
-    const std::string warn = "38;2;224;175;104";
-    std::string out = tint(accent, "个人配置：") + tint("1", r.name + " [" + r.id + "]") + "\n";
-    out += tint(accent, "目标：") + tint(green, target.string()) + "\n";
-    out += tint(accent, "说明：") + r.description + "\n";
-    out += tint(accent, "依赖：");
-    if (r.deps.empty()) {
-        out += "无";
-    } else {
-        for (size_t i = 0; i < r.deps.size(); ++i) {
-            if (i)
-                out += ' ';
-            out += tint(green, r.deps[i]);
-        }
+    Preview out;
+    auto &rows = out.lines;
+    rows.emplace_back("个人配置：" + r.name + " [" + r.id + "]");
+    rows.emplace_back("目标：" + target.string());
+    rows.emplace_back("说明：" + r.description);
+    std::string deps;
+    for (const auto &dep : r.deps) {
+        if (!deps.empty())
+            deps += ' ';
+        deps += dep;
     }
-    out += "\n";
+    rows.emplace_back("依赖：" + (deps.empty() ? "无" : deps));
     const std::string exported = fs::path(r.exported()).generic_string();
     std::vector<fs::path> destinations;
     destinations.reserve(files.size());
@@ -437,51 +371,44 @@ std::string preview_config(const System &s, const std::string &id, bool colored 
         destinations.push_back(suffix.empty() ? target : target / suffix);
     }
     if (files.size() > 1) {
-        out += tint(accent, "文件 (" + std::to_string(files.size()) + ")：") + "\n";
+        rows.emplace_back("文件 (" + std::to_string(files.size()) + ")：");
         for (const auto &dest : destinations)
-            out += tint(green, "  " + dest.string()) + "\n";
+            rows.emplace_back("  " + dest.string());
     }
     constexpr size_t per_file_lines = 240;
     constexpr size_t total_limit = 2400;
     size_t total_lines = 0;
     bool total_cut = false;
     for (size_t i = 0; i < files.size(); ++i) {
-        out += '\n';
-        if (colored)
-            out += ansi_config("38;2;84;210;248", "── ") +
-                   ansi_config("1;38;2;103;221;173", destinations[i].string()) +
-                   ansi_config("38;2;84;210;248", " ──");
-        else
-            out += "── " + destinations[i].string() + " ──";
-        out += '\n';
+        rows.emplace_back();
+        rows.emplace_back("── " + destinations[i].string() + " ──");
         auto data = read_file(files[i]);
         if (!textual_config(data)) {
-            out += tint(warn, "[二进制文件 · " + std::to_string(data.size()) + " 字节]") + "\n";
+            rows.emplace_back("[二进制文件 · " + std::to_string(data.size()) + " 字节]");
             continue;
         }
         if (total_cut) {
-            out += tint(muted, "… 已达到预览行数上限，省略内容 …") + "\n";
+            rows.emplace_back("… 已达到预览行数上限，省略内容 …");
             continue;
         }
-        std::istringstream in(data);
+        std::istringstream in(std::move(data));
         std::string line;
         size_t shown = 0, lines = 0;
         while (std::getline(in, line)) {
             ++lines;
             if (shown < per_file_lines && total_lines < total_limit) {
-                out += colored ? colored_config_line(line) : line;
-                out += '\n';
+                rows.emplace_back(std::move(line), int(lines));
                 ++shown;
                 ++total_lines;
             }
         }
         if (lines == 0) {
-            out += tint(muted, "（空文件）") + "\n";
+            rows.emplace_back("（空文件）");
             continue;
         }
         if (shown < lines) {
-            out += tint(muted, "… 内容已截断（显示 " + std::to_string(shown) + " / " +
-                                   std::to_string(lines) + " 行）") + "\n";
+            rows.emplace_back("… 内容已截断（显示 " + std::to_string(shown) + " / " +
+                              std::to_string(lines) + " 行）");
         }
         if (total_lines >= total_limit)
             total_cut = true;

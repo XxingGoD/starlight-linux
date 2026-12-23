@@ -1,0 +1,7 @@
+id = "ffmpeg"
+name = "FFmpeg"
+category = "multimedia"
+description = "转换、裁剪和合并音视频文件"
+fedora = "ffmpeg-free"
+order = 10
+homepage = "https://ffmpeg.org/"

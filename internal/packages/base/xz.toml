@@ -1,0 +1,7 @@
+id = "xz"
+name = "XZ Utils"
+category = "base"
+description = "压缩和解压 .xz 文件"
+apt = "xz-utils"
+order = -290
+homepage = "https://tukaani.org/xz/"

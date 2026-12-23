@@ -1,0 +1,8 @@
+id = "ninja"
+name = "Ninja"
+category = "cpp"
+description = "按构建文件执行增量并行编译"
+apt = "ninja-build"
+fedora = "ninja-build"
+order = 460
+homepage = "https://ninja-build.org/"

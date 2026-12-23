@@ -1,0 +1,8 @@
+id = "pipx"
+name = "pipx"
+category = "development"
+description = "在独立虚拟环境中安装 Python 命令行应用"
+arch = "python-pipx"
+deps = ["python3"]
+order = -100
+homepage = "https://github.com/pypa/pipx"

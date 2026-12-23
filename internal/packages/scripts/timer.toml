@@ -1,0 +1,6 @@
+id = "timer"
+name = "timer"
+category = "base"
+description = "终端倒计时；桌面通知可选 libnotify"
+deps = ["bash"]
+order = 10

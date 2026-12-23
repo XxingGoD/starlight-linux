@@ -1,0 +1,6 @@
+id = "tmux"
+name = "tmux"
+category = "terminal"
+description = "在多个终端窗口间保留和切换会话"
+order = -240
+homepage = "https://github.com/tmux/tmux"

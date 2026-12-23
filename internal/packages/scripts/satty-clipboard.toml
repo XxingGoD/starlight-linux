@@ -1,0 +1,6 @@
+id = "satty-clipboard"
+name = "satty-clipboard"
+category = "desktop"
+description = "标注剪贴板中的图片"
+deps = ["bash", "wl-clipboard", "libnotify", "satty"]
+order = -10

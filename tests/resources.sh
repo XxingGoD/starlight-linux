@@ -30,9 +30,10 @@ grep -Fq 'pwndbg' out
 grep -Fq 'pwncli' out
 grep -Fq "$root/.pwncli.conf" out
 grep -Fq "$root/bin/pwn-exp" out
-"$sl" plan --profile security --dry-run >out
-grep -Fq 'joern' out
-grep -Fq 'hexrays.su (Torrent)' out
+ "$sl" plan --profile security --dry-run >out
+ grep -Fq 'joern' out
+ grep -Fq 'ifda' out
+ grep -Fq 'hexrays.su (Torrent)' out
 grep -Fq "$root/.idapro/plugins" out
 if grep -Fq 'ida-install' out; then
     echo 'IDA must be selected from the software catalog, not scripts' >&2
@@ -51,8 +52,15 @@ reject scripts --list ida-install
 "$sl" search --category security/network antsword | grep -F $'\tantsword\t'
 "$sl" search --category security/network burpsuite | grep -F $'\tburpsuite\t'
 "$sl" search --category security/exploit libc-tool | grep -F $'\tlibc-tool\t'
-"$sl" search --category security/exploit pwncli | grep -F $'\tpwncli\t'
-"$sl" plan pwncli --dry-run >out
+ "$sl" search --category security/exploit pwncli | grep -F $'\tpwncli\t'
+ "$sl" search --category security/reverse ifda | grep -F $'\tifda\t'
+ "$sl" search --category security/reverse ifda >ifda-search
+ grep -Fq moria ifda-search
+ "$sl" plan ifda --dry-run >out
+ grep -Fq 'ifda' out
+ grep -Fq 'GitHub' out
+ grep -Fq '源码构建' out
+ "$sl" plan pwncli --dry-run >out
 grep -Fq 'PyPI (SHA256)' out
  "$sl" config --list pwncli | grep -F pwncli
  "$sl" config --view pwncli >out

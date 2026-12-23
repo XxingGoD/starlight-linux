@@ -1,0 +1,6 @@
+id = "unzip"
+name = "UnZip"
+category = "base"
+description = "解压 ZIP 文件"
+order = -320
+homepage = "https://infozip.sourceforge.net/UnZip.html"

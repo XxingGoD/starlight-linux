@@ -1,0 +1,12 @@
+id = "neovim"
+name = "Neovim"
+category = "editors"
+description = "支持 Lua 扩展的终端编辑器，要求 0.12 或更新版本"
+binary = "nvim"
+order = -30
+homepage = "https://neovim.io/"
+
+[release]
+path = "neovim/neovim/releases/download/v0.13.0/nvim-linux-{machine}.tar.gz"
+amd64 = "c5729f72f4e1928b5a986237f6b9e0751471724734389c3d6110dab857a805a0"
+arm64 = "2b7008f7f7dbf794b5d9e9a21422d629b4e46df98954b67eca1e0700c21f98b8"

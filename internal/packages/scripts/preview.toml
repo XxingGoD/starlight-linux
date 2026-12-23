@@ -1,0 +1,6 @@
+id = "preview"
+name = "preview"
+category = "files"
+description = "文本、图片、PDF 和归档预览"
+deps = ["bash", "file", "bat", "chafa", "poppler-utils", "tar", "unzip", "mediainfo", "ffmpegthumbnailer"]
+order = -60

@@ -1,0 +1,6 @@
+id = "zsh"
+name = "Zsh"
+category = "terminal"
+description = "支持扩展补全和提示符的交互式 Shell"
+order = 110
+homepage = "https://www.zsh.org/"

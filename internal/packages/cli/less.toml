@@ -1,0 +1,6 @@
+id = "less"
+name = "less"
+category = "cli"
+description = "分页查看命令输出和长文本"
+order = 300
+homepage = "https://www.greenwoodsoftware.com/less/"

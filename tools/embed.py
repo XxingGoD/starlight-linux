@@ -8,6 +8,7 @@ import tomllib
 import zipfile
 
 root = Path('internal/presets')
+packages = Path('internal/packages')
 assets = {}
 
 def add(name, data):
@@ -16,52 +17,90 @@ def add(name, data):
         raise ValueError(name)
     assets[name] = data
 
-def tables(name):
-    # Both metadata files use independent top-level tables. Preserve their TOML
-    # spelling instead of re-serializing package names, platform overrides and pins.
-    for block in re.split(r'(?m)(?=^\[)', Path(name).read_text(encoding='utf-8')):
-        table = tomllib.loads(block)
-        if table:
-            yield table, block
+
+def metadata(path):
+    try:
+        return tomllib.loads(path.read_text(encoding='utf-8'))
+    except tomllib.TOMLDecodeError as error:
+        raise ValueError(f'{path}: {error}') from error
+
+
+def descriptor(path):
+    if path.is_symlink() or path.parent.is_symlink():
+        raise ValueError(path)
+    item = metadata(path)
+    if item.get('id') != path.stem:
+        raise ValueError(f'{path}: expected id {path.stem}')
+    for key in ('name', 'category', 'description'):
+        if not isinstance(item.get(key), str) or not item[key].strip():
+            raise ValueError(f'{path}: missing {key}')
+    order = item.pop('order', 0)
+    if type(order) is not int:
+        raise ValueError(f'{path}: expected integer order')
+    return order, item
+
+
+def fields(table):
+    # Built-in records use only simple keys, strings, booleans and string arrays.
+    lines = []
+    for key, value in table.items():
+        if not re.fullmatch(r'[a-z0-9_]+', key) or not (
+            isinstance(value, (str, bool)) or
+            isinstance(value, list) and all(isinstance(v, str) for v in value)
+        ):
+            raise ValueError(f'Invalid package field: {key}')
+        lines.append(f'{key} = {json.dumps(value, ensure_ascii=False)}\n')
+    return ''.join(lines) + '\n'
 
 
 def standard_catalog():
-    groups = {
-        'base', 'terminal', 'development', 'editors', 'office', 'multimedia', 'cli',
-        'tui', 'cpp', 'ai', 'containers', 'virtualization', 'security/debug',
-        'security/files', 'security/forensics', 'security/monitor', 'security/privacy',
-        'security/protection', 'security/traffic', 'security/exploit', 'security/network',
-        'security/reverse', 'security/crypto',
-    }
-    catalog = 'internal/packages/catalog.toml'
-    releases = 'internal/packages/releases.toml'
+    catalog = packages / 'catalog.toml'
+    releases = packages / 'releases.toml'
+    homepages = packages / 'homepages.toml'
+    # Preserve the fixed records as a block at order 0. Negative and positive
+    # orders place individual descriptors before and after it, respectively.
+    ordered = [(0, item) for item in metadata(catalog)['item']]
+    pins = metadata(releases)
+    pages = metadata(homepages)
+    for path in sorted(packages.glob('*/*.toml')):
+        if path.parent.name == 'scripts':
+            continue
+        order, item = descriptor(path)
+        name = path.stem
+        if item['category'] != path.parent.name:
+            raise ValueError(f'{path}: expected category/id.toml')
+        if 'homepage' in item:
+            if name in pages:
+                raise ValueError(f'{path}: duplicate homepage')
+            pages[name] = item.pop('homepage')
+        if 'release' in item:
+            if name in pins:
+                raise ValueError(f'{path}: duplicate release')
+            pins[name] = item.pop('release')
+        ordered.append((order, item))
+
     selected = {}
     dependencies = set()
-    for table, block in tables(catalog):
-        item, = table['item']
-        if item['category'] not in groups:
-            continue
+    ordered.sort(key=lambda pair: pair[0])
+    for _, item in ordered:
         name = item['id']
-        if name in selected:
+        if name in selected or name == 'starlight':
             raise ValueError(f'Duplicate package: {name}')
-        selected[name] = block
+        selected[name] = '[[item]]\n' + fields(item)
         dependencies.update(item.get('deps', []))
     missing = dependencies.difference(selected)
     if missing:
         raise ValueError(f'Unresolved standard dependencies: {sorted(missing)}')
-    add(catalog, ''.join(selected.values()).encode())
-    homepages = 'internal/packages/homepages.toml'
-    pages = tomllib.loads(Path(homepages).read_text(encoding='utf-8'))
-    pins = []
-    for table, block in tables(releases):
-        name, = table
+    add(str(catalog), ''.join(selected.values()).encode())
+    blocks = []
+    for name, pin in pins.items():
         if name not in selected:
-            continue
-        pins.append(block)
-        repo, release, _ = table[name].get('path', '').partition('/releases/download/')
+            raise ValueError(f'Unknown release: {name}')
+        blocks.append(f'[{json.dumps(name)}]\n' + fields(pin))
+        repo, release, _ = pin.get('path', '').partition('/releases/download/')
         if release:
             pages.setdefault(name, 'https://github.com/' + repo)
-    add(releases, ''.join(pins).encode())
+    add(str(releases), ''.join(blocks).encode())
 
     # Only embed display URLs, never the templated download URL or terminal controls.
     links = []
@@ -70,7 +109,24 @@ def standard_catalog():
         if not re.fullmatch(r'https://[a-z0-9.-]+/[A-Za-z0-9._~+/-]*', url):
             raise ValueError(f'Missing or invalid project homepage: {name}')
         links.append(f'{json.dumps(name)} = {json.dumps(url)}\n')
-    add(homepages, ''.join(links).encode())
+    add(str(homepages), ''.join(links).encode())
+    return selected.keys()
+
+
+def standard_scripts(package_ids):
+    scripts = []
+    for path in sorted((packages / 'scripts').glob('*.toml')):
+        order, script = descriptor(path)
+        if 'bin/' + path.stem not in assets:
+            raise ValueError(f'{path}: expected matching bin/{path.stem} asset')
+        deps = script.get('deps')
+        if not isinstance(deps, list) or not all(isinstance(dep, str) and dep in package_ids for dep in deps):
+            raise ValueError(f'{path}: invalid script dependencies: {deps}')
+        scripts.append((order, f'[[script]]\norder = {order}\n' + fields(script)))
+    if not scripts:
+        raise ValueError('Missing built-in script descriptors')
+    scripts.sort(key=lambda pair: pair[0])
+    add(str(packages / 'scripts.toml'), ''.join(block for _, block in scripts).encode())
 
 
 def portable_data(path):
@@ -78,7 +134,6 @@ def portable_data(path):
 
 
 add('assets/banner.ansi', Path('assets/banner.ansi').read_bytes())
-standard_catalog()
 for name in ['nvim', 'yazi']:
     with zipfile.ZipFile(root / (name + '.zip')) as archive:
         for member in archive.infolist():
@@ -100,6 +155,7 @@ for name in (root / 'standard.list').read_text(encoding='utf-8').splitlines():
     if not path.is_file():
         raise ValueError(path)
     add(name, portable_data(path))
+standard_scripts(standard_catalog())
 
 out = Path('generated/assets.cpp')
 out.parent.mkdir(exist_ok=True)

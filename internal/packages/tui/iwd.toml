@@ -1,0 +1,7 @@
+id = "iwd"
+name = "iNet Wireless Daemon"
+category = "tui"
+description = "无线网络守护进程和 iwctl 命令，不更改当前网络服务"
+binary = "iwctl"
+order = 390
+homepage = "https://git.kernel.org/pub/scm/network/wireless/iwd.git/"

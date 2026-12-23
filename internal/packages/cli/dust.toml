@@ -1,0 +1,12 @@
+id = "dust"
+name = "dust"
+category = "cli"
+description = "按空间占用排列目录树"
+apt = "du-dust"
+fedora = "du-dust"
+order = 170
+
+[release]
+path = "bootandy/dust/releases/download/v1.2.8/dust-v1.2.8-{arch}-unknown-linux-musl.tar.gz"
+amd64 = "4480bb9a3936f23cd9a1d5681618821f7f431ae47af0794be99f2baa5a88a60f"
+arm64 = "02140655d64a490e1b1486ae4b55ff797c2e69666e1993cc3c42a2885e169d3c"

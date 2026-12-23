@@ -1,0 +1,7 @@
+id = "python3"
+name = "Python 3"
+category = "development"
+description = "Python 解释器与标准库"
+arch = "python"
+order = -110
+homepage = "https://www.python.org/"

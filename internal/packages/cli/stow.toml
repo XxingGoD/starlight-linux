@@ -1,0 +1,6 @@
+id = "stow"
+name = "GNU Stow"
+category = "cli"
+description = "用符号链接管理配置文件"
+order = 220
+homepage = "https://www.gnu.org/software/stow/"

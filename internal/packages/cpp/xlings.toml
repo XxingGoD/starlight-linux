@@ -1,0 +1,11 @@
+id = "xlings"
+name = "xlings"
+category = "cpp"
+description = "隔离安装和切换工具链与软件包版本"
+order = 410
+
+[release]
+upstream = true
+path = "openxlings/xlings/releases/download/v2026.12.22.1/xlings-2026.12.22.1-openkal-bundle.tar.gz"
+amd64 = "fb56a8185fcf475e793b88560790dfe95dafee77fdbdb3c64623b1260b5da592"
+arm64 = "fb56a8185fcf475e793b88560790dfe95dafee77fdbdb3c64623b1260b5da592"
