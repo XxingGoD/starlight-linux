@@ -1,0 +1,249 @@
+#!/usr/bin/env python3
+"""从 hexrays.su Torrent 下载 IDA 安装程序并执行无人值守安装。"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import platform
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+VERSIONS = {
+    "9.5": ("ida95", "ida95.torrent"),
+    "9.5b1": ("ida95b1", "ida95b1.torrent"),
+    "9.4": ("ida94", "ida94.torrent"),
+    "9.4sp1": ("ida94sp1", "ida94sp1.torrent"),
+    "9.3": ("ida93", "ida93.torrent"),
+    "9.2": ("ida92", "ida92.torrent"),
+    "9.1": ("ida91", "ida91.torrent"),
+    "9.0": ("ida90", "idapro90.torrent"),
+}
+
+
+def decode_bencode(data: bytes, pos: int = 0):
+    char = data[pos:pos + 1]
+    if char == b"d":
+        pos += 1
+        out = {}
+        while data[pos:pos + 1] != b"e":
+            key, pos = decode_bencode(data, pos)
+            value, pos = decode_bencode(data, pos)
+            out[key] = value
+        return out, pos + 1
+    if char == b"l":
+        pos += 1
+        out = []
+        while data[pos:pos + 1] != b"e":
+            value, pos = decode_bencode(data, pos)
+            out.append(value)
+        return out, pos + 1
+    if char == b"i":
+        end = data.index(b"e", pos)
+        return int(data[pos + 1:end]), end + 1
+    colon = data.index(b":", pos)
+    size = int(data[pos:colon])
+    start = colon + 1
+    return data[start:start + size], start + size
+
+
+def read_torrent(path: Path):
+    data = path.read_bytes()
+    obj, end = decode_bencode(data)
+    if end != len(data) or not isinstance(obj, dict) or b"info" not in obj:
+        raise ValueError("不是有效的 torrent 文件")
+    info = obj[b"info"]
+    entries = info.get(b"files")
+    if not entries:
+        name = info[b"name"].decode("utf-8", "replace")
+        return [(1, name, int(info[b"length"]))]
+    files = []
+    for index, entry in enumerate(entries, 1):
+        name = "/".join(part.decode("utf-8", "replace") for part in entry[b"path"])
+        files.append((index, name, int(entry[b"length"])))
+    return files
+
+
+def torrent_url(version: str, explicit: str | None) -> str:
+    if explicit:
+        return explicit
+    key = version.strip().lower()
+    if key in VERSIONS:
+        directory, name = VERSIONS[key]
+        return f"https://hexrays.su/{directory}/{name}"
+    digits = re.sub(r"[^0-9a-z]", "", key)
+    return f"https://hexrays.su/ida{digits}/ida{digits}.torrent"
+
+
+def detect_arch(explicit: str | None) -> str:
+    if explicit:
+        return explicit
+    machine = platform.machine().lower()
+    if machine in ("x86_64", "amd64"):
+        return "x64"
+    if machine in ("aarch64", "arm64"):
+        return "arm"
+    raise SystemExit(f"不支持的架构：{machine}；请用 --arch x64 或 arm")
+
+
+def select_installer(files, arch: str, version: str):
+    suffix = "x64linux.run" if arch == "x64" else "armlinux.run"
+    matches = [
+        (index, name, size)
+        for index, name, size in files
+        if Path(name).name.startswith("ida-pro_") and name.endswith(suffix)
+    ]
+    if not matches:
+        raise SystemExit(f"torrent 中未找到 {suffix} 安装程序")
+    tag = re.sub(r"[^0-9]", "", version)
+    preferred = [(i, n, s) for i, n, s in matches if tag and f"_{tag}_" in Path(n).name]
+    if preferred:
+        matches = preferred
+    if len(matches) > 1:
+        print("torrent 中存在多个匹配安装程序，使用第一个：", file=sys.stderr)
+    return matches[0]
+
+
+def download_torrent(url: str, dest: Path):
+    curl = shutil.which("curl")
+    if not curl:
+        raise SystemExit("缺少 curl；请先运行 starlight install curl")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_name(dest.name + ".part")
+    subprocess.run(
+        [curl, "-fsSL", "-A", "Mozilla/5.0", "--proto", "=https", "--proto-redir", "=https",
+         "--connect-timeout", "15", "--max-time", "120", "-o", str(tmp), url],
+        check=True,
+    )
+    tmp.replace(dest)
+
+
+def find_installer(directory: Path, filename: str, size: int):
+    if not directory.exists():
+        return None
+    for path in directory.rglob(filename):
+        if path.is_file() and path.stat().st_size == size:
+            return path
+    return None
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="从 hexrays.su Torrent 下载 IDA 安装程序并进行无人值守安装。"
+    )
+    parser.add_argument("--version", default="9.5", help="IDA 版本，默认 9.5")
+    parser.add_argument("--url", help="自定义 torrent 地址；默认按版本使用 hexrays.su")
+    parser.add_argument("--arch", choices=("x64", "arm"), help="目标架构，默认自动识别")
+    parser.add_argument("--prefix", help="安装目录，默认 ~/CtfTools/IDA<版本>")
+    parser.add_argument("--cache-dir", help="torrent 与安装程序缓存目录")
+    parser.add_argument("--installer", help="跳过下载，直接运行本地 .run 安装程序")
+    parser.add_argument("--download-only", action="store_true", help="只下载安装程序，不执行安装")
+    parser.add_argument("--list", action="store_true", help="下载 torrent 并列出其中文件")
+    parser.add_argument("--force", action="store_true", help="目标目录非空时仍继续安装")
+    args = parser.parse_args()
+
+    arch = detect_arch(args.arch)
+    cache = Path(args.cache_dir).expanduser() if args.cache_dir else (
+        Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") /
+        "starlight" / "ida" / re.sub(r"[^A-Za-z0-9._-]", "_", args.version)
+    )
+    cache.mkdir(parents=True, exist_ok=True)
+    torrent = cache / (re.sub(r"[^A-Za-z0-9._-]", "_", args.version) + ".torrent")
+
+    installer = None
+    if args.installer:
+        installer = Path(args.installer).expanduser()
+        if not installer.is_file():
+            raise SystemExit(f"安装程序不存在：{installer}")
+    else:
+        if args.list or not torrent.exists():
+            url = torrent_url(args.version, args.url)
+            print(f"下载 torrent：{url}")
+            download_torrent(url, torrent)
+        files = read_torrent(torrent)
+        if args.list:
+            for index, name, size in files:
+                print(f"{index:>3}  {size:>12}  {name}")
+            return 0
+        index, name, size = select_installer(files, arch, args.version)
+        print(f"目标安装程序：{name}（torrent 索引 {index}，{size} 字节）")
+        download_dir = cache / "download"
+        installer = find_installer(download_dir, Path(name).name, size)
+        if not installer:
+            aria2c = shutil.which("aria2c")
+            if not aria2c:
+                raise SystemExit("缺少 aria2c；请先运行 starlight install aria2")
+            download_dir.mkdir(parents=True, exist_ok=True)
+            subprocess.run(
+                [aria2c, "--seed-time=0", "--console-log-level=warn",
+                 "--summary-interval=0", "--file-allocation=none",
+                 f"--select-file={index}", f"--dir={download_dir}", str(torrent)],
+                check=True,
+            )
+            installer = find_installer(download_dir, Path(name).name, size)
+            if not installer:
+                raise SystemExit(f"下载完成但未找到安装程序：{name}")
+        if installer.stat().st_size != size:
+            raise SystemExit(f"安装程序大小不符：{installer}")
+        if args.download_only:
+            print(f"已下载：{installer}")
+            return 0
+
+    if args.list:
+        return 0
+    if args.download_only:
+        print(installer)
+        return 0
+
+    prefix = Path(args.prefix).expanduser() if args.prefix else (
+        Path.home() / "CtfTools" / f"IDA{args.version}"
+    )
+    if prefix.exists() and any(prefix.iterdir()) and not args.force:
+        raise SystemExit(f"目标目录已存在且非空：{prefix}；请用 --prefix 指定新目录或加 --force")
+    prefix.parent.mkdir(parents=True, exist_ok=True)
+    if not os.access(installer, os.X_OK):
+        installer.chmod(0o755)
+    print(f"开始无人值守安装：{installer} -> {prefix}")
+    subprocess.run(
+        [str(installer), "--mode", "unattended", "--unattendedmodeui", "none",
+         "--prefix", str(prefix)],
+        check=True,
+    )
+    if not any((prefix / name).exists() for name in ("ida", "ida64", "idat", "idat64")):
+        raise SystemExit(f"安装结束后未找到 IDA 可执行文件：{prefix}")
+
+    ida_user = Path(os.environ.get("IDAUSR") or Path.home() / ".idapro")
+    ida_user.mkdir(parents=True, exist_ok=True)
+    config_path = ida_user / "ida-config.json"
+    config = {}
+    if config_path.exists():
+        try:
+            loaded = json.loads(config_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                config = loaded
+        except (OSError, ValueError):
+            config = {}
+    paths = config.setdefault("Paths", {})
+    if not isinstance(paths, dict):
+        paths = {}
+        config["Paths"] = paths
+    paths["ida-install-dir"] = str(prefix)
+    tmp = config_path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(config, indent=4, ensure_ascii=False) + "\n", encoding="utf-8")
+    tmp.replace(config_path)
+    print(f"已写入：{config_path}")
+    print("下一步：starlight config ida -y  # 部署迁移的 IDA 插件")
+    print("本脚本只下载并运行 Linux 安装程序，不下载 torrent 中的 kg_patch/keygen 文件。")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except subprocess.CalledProcessError as exc:
+        print(f"ida-install: 命令失败（退出码 {exc.returncode}）", file=sys.stderr)
+        raise SystemExit(exc.returncode or 1)

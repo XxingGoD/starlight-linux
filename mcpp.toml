@@ -1,0 +1,24 @@
+[package]
+name = "starlight"
+version = "0.5.5"
+description = "Linux terminal installer and recoverable dotfiles"
+
+[toolchain]
+default = "gcc@16.1.0"
+
+[build]
+sources = ["src/**/*.cppm", "src/**/*.cpp"]
+ldflags = ["-static-libstdc++", "-static-libgcc"]
+
+[target.x86_64-linux-musl]
+toolchain = "gcc@16.1.0-musl"
+linkage = "static"
+
+[target.aarch64-linux-musl]
+linkage = "static"
+
+[dependencies]
+compat.ftxui = "7.0.3"
+compat.CLI11 = "2.7.2"
+marzer.tomlplusplus = "3.4.0"
+nlohmann.json = "3.12.0"

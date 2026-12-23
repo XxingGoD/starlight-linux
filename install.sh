@@ -1,41 +1,81 @@
 #!/usr/bin/env bash
-# Install just the Starlight CLI. Application and configuration changes require
-# a separate confirmed action, even when this script is piped into bash.
+# Install only the CLI, or fetch one standalone archive without deploying it.
 set -euo pipefail
-version=v0.4.0
-revision=10c53cadb7136325b9eb6f797b60436fd1e10e7f
-case $(uname -sm) in
-  'Linux x86_64') arch=amd64; digest=e0ca1ea780b85c813883f59b93f43a37fc7e4511d6a8bfdd0c04eea95119f6fa ;;
-  'Linux aarch64'|'Linux arm64') arch=arm64; digest=66dbe92e4ead03bba3d323500e778d43cf8bd54e5db2f1f64cea3560f97df85d ;;
-  *) echo '需要 Linux x86_64 或 ARM64。' >&2; exit 1 ;;
-esac
-bin=${XDG_BIN_HOME:-$HOME/.local/bin}
-[[ $bin == /* ]] || { echo 'XDG_BIN_HOME 必须是绝对路径。' >&2; exit 1; }
-mkdir -p -- "$bin"
-tmp=$(mktemp -d "$bin/.starlight-XXXXXXXX")
-trap 'rm -rf -- "$tmp"' EXIT
+version=v0.5.5
 repo=https://github.com/XxingGoD/starlight-linux
-asset="starlight-linux-$arch"
-if command -v curl >/dev/null && curl -fsSL --proto '=https' --proto-redir '=https' \
-    --connect-timeout 15 --retry 2 --max-time 300 "$repo/releases/download/$version/$asset" -o "$tmp/$asset"; then
-  # A checksum error must stop installation, never switch to another source.
-  (cd "$tmp" && printf '%s  %s\n' "$digest" "$asset" | sha256sum -c -)
+source_digest=543029e59a73c6cf374b1ad56d603f7b4bab4755b4c7ec07accaae41e09801b8
+local_dir=
+archive=
+while (($#)); do
+  case $1 in
+    --from-dir) local_dir=${2:?请指定本地发行包目录}; shift 2 ;;
+    --configs|--scripts)
+      [[ -z $archive ]] || { echo '每次只下载一个压缩包。' >&2; exit 2; }
+      archive=${1#--}; shift ;;
+    *) echo '用法：bash install.sh [--configs|--scripts] [--from-dir dist]' >&2; exit 2 ;;
+  esac
+done
+if [[ -n $archive ]]; then
+  asset=starlight-$archive.tar.gz
+  case $archive in
+    configs) digest=0300d2dfb967e13742db5bff824a2afe5149010eeaa65bdc6aeb02183de00166 ;;
+    scripts) digest=b05a2e0f62f53a3728f86657d5f3b1293a1861b97025d2ded12b576dddb3981b ;;
+  esac
+  dir=$PWD
+  dest=$dir/$asset
 else
-  if ! command -v git >/dev/null || ! command -v go >/dev/null; then
-    echo '发行包下载失败。请检查 GitHub 连接，或安装 Git 和 Go 1.24+ 后重试。' >&2
-    exit 1
+  case $(uname -sm) in
+    'Linux x86_64') asset=starlight-linux-amd64; digest=ebbf4b0c70bcffe4272a4dc8be84cce940b4c3d7eabd2eb389cf3878e97704d5 ;;
+    'Linux aarch64'|'Linux arm64') asset=starlight-linux-arm64; digest=1044e9b7bcd6f68c5d6ab0fb751672a28bdcbed93742dc3504956348b7222df3 ;;
+    *) echo '需要 Linux x86_64 或 ARM64。' >&2; exit 1 ;;
+  esac
+  dir=${XDG_BIN_HOME:-$HOME/.local/bin}
+  [[ $dir == /* ]] || { echo 'XDG_BIN_HOME 必须是绝对路径。' >&2; exit 1; }
+  dest=$dir/starlight
+fi
+mkdir -p -- "$dir"
+tmp=$(mktemp -d "$dir/.starlight-XXXXXXXX")
+trap 'rm -rf -- "$tmp"' EXIT
+fetch() {
+  if [[ -n $local_dir ]]; then
+    cp -- "$local_dir/$asset" "$tmp/$asset"
+  else
+    curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 15 --retry 2 \
+      --max-time 300 "$repo/releases/download/$version/$asset" -o "$tmp/$asset"
   fi
+}
+if fetch; then
+  (cd "$tmp" && printf '%s  %s\n' "$digest" "$asset" | sha256sum -c -)
+elif [[ -z $archive && -z $local_dir ]] && command -v git >/dev/null && command -v mcpp >/dev/null && command -v python3 >/dev/null; then
   echo "发行包下载失败，改用固定源码构建 $version。" >&2
   git -c http.version=HTTP/1.1 -c advice.detachedHead=false clone --quiet --depth 1 \
       --branch "$version" "$repo.git" "$tmp/src"
-  [[ $(git -C "$tmp/src" rev-parse HEAD) == "$revision" ]] || { echo '源码版本不匹配。' >&2; exit 1; }
-  (cd "$tmp/src" && GOWORK=off CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -mod=readonly \
-      -trimpath -buildvcs=false -ldflags='-s -w' -o "$tmp/$asset" ./cmd/starlight)
-fi
-chmod 755 "$tmp/$asset"
-if [[ -e $bin/starlight || -L $bin/starlight ]]; then
-  cmp -s "$tmp/$asset" "$bin/starlight" && [[ -x $bin/starlight ]] || { echo "保留已有文件：$bin/starlight，请先手动移走。" >&2; exit 1; }
+  (
+    cd "$tmp/src"
+    export LC_ALL=C
+    [[ -z $(find assets src internal tools build.mcpp mcpp.toml mcpp.lock -type l -print -quit) ]] || exit 1
+    inputs=(assets src internal/packages internal/presets/{standard.list,nvim.zip,yazi.zip} tools build.mcpp mcpp.toml mcpp.lock)
+    while IFS= read -r file; do
+      [[ $file =~ ^[A-Za-z0-9_./-]+$ && $file != /* && $file != *..* ]] || exit 1
+      inputs+=("internal/presets/assets/$file")
+    done <internal/presets/standard.list
+    actual=$(find "${inputs[@]}" -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum)
+    [[ ${actual%% *} == "$source_digest" ]] || { echo '源码校验失败。' >&2; exit 1; }
+    mkdir "$tmp/build"
+    cp -R --parents -- "${inputs[@]}" "$tmp/build/"
+    cd "$tmp/build"
+    mcpp build --release
+    cp -- "$(python3 tools/artifact.py)" "$tmp/$asset"
+  )
 else
-  ln -- "$tmp/$asset" "$bin/starlight"
+  echo "未能获取 $asset，请检查发行包地址或使用 --from-dir。" >&2; exit 1
 fi
-printf '启动：%q\n' "$bin/starlight"
+if [[ -n $archive ]]; then chmod 644 "$tmp/$asset"; else chmod 755 "$tmp/$asset"; fi
+if [[ -e $dest || -L $dest ]]; then
+  if ! cmp -s "$tmp/$asset" "$dest" || [[ -z $archive && ! -x $dest ]]; then
+    echo "保留已有文件：$dest，请先手动移走。" >&2; exit 1
+  fi
+else
+  ln -T -- "$tmp/$asset" "$dest"
+fi
+if [[ -n $archive ]]; then printf '压缩包已校验，尚未部署：%q\n' "$dest"; else printf '启动：%q\n' "$dest"; fi

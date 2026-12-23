@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+set -euo pipefail
+usage() {
+    printf '%s\n' '用法：timer [--notify] [--] 时长 [消息…]' \
+        '时长默认为秒，可用小数和 s、m、h、d 后缀。例：timer --notify 25m 休息一下' \
+        '到时打印消息，--notify 同时发送桌面通知。按 Ctrl+C 取消。'
+}
+notify=false
+while (($#)); do
+    case $1 in
+        -h|--help) usage; exit 0 ;;
+        --notify) notify=true; shift ;;
+        --) shift; break ;;
+        -*) usage >&2; exit 2 ;;
+        *) break ;;
+    esac
+done
+[[ ${1:-} =~ ^[0-9]+([.][0-9]+)?[smhd]?$ ]] || { usage >&2; exit 2; }
+if $notify && ! command -v notify-send >/dev/null; then
+    echo 'timer: 缺少 notify-send (libnotify)' >&2
+    exit 127
+fi
+duration=$1
+shift
+message=${*:-计时结束（$duration）}
+LC_ALL=C sleep "$duration"
+printf '%s\n' "$message"
+if $notify; then notify-send -- "$message"; fi

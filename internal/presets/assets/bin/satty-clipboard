@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -euo pipefail
+usage() {
+    printf '%s\n' '用法：satty-clipboard' \
+        '在 Wayland 下标注剪贴板中的图片。按 Enter 复制结果并退出，Esc 取消。'
+}
+case ${1:-} in -h|--help) usage; exit 0 ;; esac
+(($# == 0)) || { usage >&2; exit 2; }
+for cmd in wl-paste wl-copy satty notify-send; do
+    command -v "$cmd" >/dev/null || { printf 'satty-clipboard: 缺少 %s\n' "$cmd" >&2; exit 127; }
+done
+[[ -n ${WAYLAND_DISPLAY:-} ]] || { echo 'satty-clipboard: 需要 Wayland 会话' >&2; exit 1; }
+if ! wl-paste --type image --no-newline | satty --filename - --copy-command wl-copy \
+    --actions-on-enter save-to-clipboard,exit --actions-on-escape exit; then
+    message='无法标注图片，请检查剪贴板是否包含可用图片。'
+    echo "$message" >&2
+    notify-send -- satty-clipboard "$message" || :
+    exit 1
+fi

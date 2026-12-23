@@ -1,0 +1,8 @@
+# starlight apply profiles/pwn.toml --dry-run
+mode = "link"
+packages = ["tmux", "gdb", "pwndbg", "pwntools", "checksec", "ropgadget", "one-gadget", "patchelf", "pwncli"]
+configs = ["gdb", "pwn", "pwncli"]
+scripts = ["pwn-exp"]
+
+# Pwngdb is loaded automatically by the gdb config when installed at
+# /usr/share/pwngdb, /usr/local/share/pwngdb, ~/.local/share/pwngdb or ~/pwngdb.

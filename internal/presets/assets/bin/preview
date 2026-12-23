@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+set -euo pipefail
+usage() {
+    printf '%s\n' '用法：preview [--] 文件' \
+        '终端预览文本（前 200 行）、图片、PDF 首页、压缩包目录及音视频。' \
+        '仅列出归档内容，不解压；其他格式显示文件类型。'
+}
+need() {
+    local cmd
+    for cmd do
+        command -v "$cmd" >/dev/null || { printf 'preview: 缺少 %s\n' "$cmd" >&2; exit 127; }
+    done
+}
+case ${1:-} in
+    -h|--help) usage; exit 0 ;;
+    --) shift ;;
+    -*) usage >&2; exit 2 ;;
+esac
+(($# == 1)) || { usage >&2; exit 2; }
+src=$1
+[[ -f $src && -r $src ]] || { printf '无法读取：%q\n' "$src" >&2; exit 1; }
+[[ $src == /* ]] || src=./$src
+need file
+mime=$(file -Lb --mime-type -- "$src")
+case $mime in
+    image/*)
+        need chafa
+        chafa --animate=off -- "$src" ;;
+    application/pdf)
+        need pdftotext
+        text=$(pdftotext -f 1 -l 1 -nopgbrk -layout "$src" -)
+        if [[ $text =~ [^[:space:]] ]]; then
+            printf '%s\n' "$text"
+        else
+            need pdftoppm chafa
+            pdftoppm -singlefile -scale-to 1024 -png "$src" | chafa -
+        fi ;;
+    application/zip|application/java-archive|application/vnd.openxmlformats-officedocument.*)
+        need unzip
+        unzip -Z1 "$src" ;;
+    application/x-tar|application/gzip|application/x-xz|application/x-bzip2|application/zstd)
+        case ${src,,} in
+            *.tar|*.tar.*|*.tgz|*.txz|*.tbz|*.tbz2|*.tzst) ;;
+            *) if [[ $mime != application/x-tar ]]; then exec file -Lb -- "$src"; fi ;;
+        esac
+        need tar
+        tar -tf "$src" ;;
+    video/*)
+        need ffmpegthumbnailer chafa mediainfo
+        ffmpegthumbnailer -i "$src" -o - -c png -s 640 | chafa -
+        mediainfo "$src" ;;
+    audio/*|application/ogg)
+        need mediainfo
+        mediainfo "$src" ;;
+    *)
+        if [[ $(file -Lb --mime-encoding -- "$src") == binary ]]; then
+            file -Lb -- "$src"
+        else
+            need bat
+            bat --no-config --paging=never --style=plain --line-range=:200 -- "$src"
+        fi ;;
+esac

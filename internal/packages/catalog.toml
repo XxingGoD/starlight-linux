@@ -1,4 +1,6 @@
-# Unless overridden, the command and native package names are the item ID.
+# Command and package default to the ID. Empty binary checks the native package database.
+# Distro overrides take priority over apt, then package; arm64_ selects host-specific variants.
+# A category may be a parent/child path. Selecting the parent includes both levels.
 [[item]]
 id = "git"
 name = "Git"
@@ -16,6 +18,13 @@ id = "wget"
 name = "Wget"
 category = "base"
 description = "下载文件，支持断点续传"
+
+[[item]]
+id = "aria2"
+name = "aria2"
+category = "base"
+description = "多协议命令行下载器，支持 HTTP、FTP 与 BitTorrent"
+binary = "aria2c"
 
 [[item]]
 id = "jq"
@@ -237,21 +246,96 @@ category = "editors"
 description = "带快捷键提示的轻量终端编辑器"
 
 [[item]]
+id = "gdb"
+name = "GNU GDB"
+category = "security/debug"
+description = "本地程序源码调试与崩溃诊断"
+
+[[item]]
+id = "pwndbg"
+name = "Pwndbg"
+category = "security/exploit"
+description = "为 GDB 提供堆、寄存器和上下文视图的 PWN 调试插件"
+deps = ["gdb", "python3"]
+
+[[item]]
+id = "pwntools"
+name = "pwntools"
+category = "security/exploit"
+description = "CTF 利用脚本框架，提供 ELF、ROP 与 shellcraft"
+binary = "pwn"
+apt = "python3-pwntools"
+fedora = "python3-pwntools"
+arch = "python-pwntools"
+deps = ["python3"]
+
+[[item]]
+id = "checksec"
+name = "checksec"
+category = "security/exploit"
+description = "检查 ELF 的 NX、PIE、RELRO、Canary 等保护"
+
+[[item]]
+id = "ropgadget"
+name = "ROPgadget"
+category = "security/exploit"
+description = "扫描 ELF 与 libc 中的 ROP gadget"
+binary = "ROPgadget"
+
+[[item]]
+id = "one-gadget"
+name = "one_gadget"
+category = "security/exploit"
+description = "在 libc 中查找一次调用即可执行 execve 的 gadget"
+binary = "one_gadget"
+arch = "one_gadget"
+
+[[item]]
+id = "patchelf"
+name = "patchelf"
+category = "security/exploit"
+description = "修改 ELF 的解释器与 RPATH，便于替换 libc"
+
+[[item]]
+id = "pwncli"
+name = "pwncli"
+category = "security/exploit"
+description = "PWN 命令行工具，提供调试、gadget、patchelf 与远程利用辅助"
+binary = "pwncli"
+verify = "--version"
+deps = ["python3", "patchelf"]
+
+[[item]]
+id = "libc-tool"
+name = "libc_tool"
+category = "security/exploit"
+description = "匹配 libc、补齐运行库并修补 ELF 的 PWN 辅助工具"
+binary = "libc-tool"
+verify = "--help"
+deps = ["python3", "pwntools", "patchelf"]
+
+[[item]]
+id = "valgrind"
+name = "Valgrind"
+category = "security/debug"
+description = "检查本地程序的内存泄漏和无效读写"
+
+[[item]]
 id = "lnav"
 name = "lnav"
-category = "security"
+category = "security/monitor"
 description = "合并浏览、过滤和查询日志文件"
 
 [[item]]
 id = "keepassxc"
 name = "KeePassXC"
-category = "security"
+category = "security/privacy"
 description = "使用加密数据库的本地密码管理器"
 
 [[item]]
 id = "gnupg"
 name = "GnuPG"
-category = "security"
+category = "security/privacy"
 description = "加密文件和验证数字签名"
 binary = "gpg"
 fedora = "gnupg2"
@@ -259,39 +343,39 @@ fedora = "gnupg2"
 [[item]]
 id = "age"
 name = "age"
-category = "security"
+category = "security/privacy"
 description = "轻量的文件加密与解密工具"
 
 [[item]]
 id = "hexyl"
 name = "hexyl"
-category = "security"
+category = "security/files"
 description = "在终端按字节查看文件的十六进制内容"
 
 [[item]]
 id = "clamav"
 name = "ClamAV"
-category = "security"
+category = "security/protection"
 description = "使用 clamscan 检查文件中的恶意软件"
 binary = "clamscan"
 
 [[item]]
 id = "clamtk"
 name = "ClamTk"
-category = "security"
+category = "security/protection"
 description = "ClamAV 图形界面，适用于提供此包的软件源"
 deps = ["clamav"]
 
 [[item]]
 id = "ghex"
 name = "GHex"
-category = "security"
+category = "security/files"
 description = "图形化十六进制文件编辑器"
 
 [[item]]
 id = "exiftool"
 name = "ExifTool"
-category = "security"
+category = "security/files"
 description = "读取和清理照片及文档中的元数据"
 apt = "libimage-exiftool-perl"
 arch = "perl-image-exiftool"
@@ -300,21 +384,363 @@ fedora = "perl-Image-ExifTool"
 [[item]]
 id = "rhash"
 name = "RHash"
-category = "security"
+category = "security/files"
 description = "计算并比对文件校验值"
 
 [[item]]
 id = "file"
 name = "file"
-category = "security"
+category = "security/files"
 description = "根据文件内容识别实际格式"
+
+[[item]]
+id = "srk-toolbox"
+name = "SRK Toolbox"
+category = "security/files"
+description = "基于 CyberChef 的离线编码、加密、压缩与数据分析工具箱"
+binary = "srk-toolbox"
+verify = ""
+deps = ["xdg-utils"]
 
 [[item]]
 id = "ddrescue"
 name = "GNU ddrescue"
-category = "security"
+category = "security/forensics"
 description = "从受损存储介质抢救可读取的数据"
 apt = "gddrescue"
+
+[[item]]
+id = "ida"
+name = "IDA Pro"
+category = "security/reverse"
+description = "Hex-Rays 反汇编与反编译平台，从 hexrays.su Torrent 下载安装"
+deps = ["python3", "curl", "aria2"]
+
+[[item]]
+id = "radare2"
+name = "Radare2"
+category = "security/reverse"
+description = "逆向分析与二进制编辑框架，提供 r2 命令"
+binary = "r2"
+
+[[item]]
+id = "ghidra"
+name = "Ghidra"
+category = "security/reverse"
+description = "开源的逆向工程与反编译平台"
+
+[[item]]
+id = "jadx"
+name = "JADX"
+category = "security/reverse"
+description = "将 Android DEX 反编译为 Java 源码"
+
+[[item]]
+id = "android-tools"
+name = "Android Platform Tools"
+category = "security/forensics"
+description = "adb 与 fastboot，用于 Android 调试和取证"
+binary = "adb"
+apt = "adb"
+
+[[item]]
+id = "imhex"
+name = "ImHex"
+category = "security/files"
+description = "支持模式语言的十六进制编辑器，适合逆向分析"
+
+[[item]]
+id = "binwalk"
+name = "Binwalk"
+category = "security/reverse"
+description = "扫描并提取固件镜像中的文件系统与签名"
+
+[[item]]
+id = "exploitdb"
+name = "ExploitDB"
+category = "security/exploit"
+description = "本地漏洞与利用代码数据库，提供 searchsploit"
+binary = "searchsploit"
+
+[[item]]
+id = "metasploit"
+name = "Metasploit Framework"
+category = "security/exploit"
+description = "渗透测试与漏洞利用框架"
+binary = "msfconsole"
+apt = "metasploit-framework"
+
+[[item]]
+id = "ropper"
+name = "Ropper"
+category = "security/exploit"
+description = "搜索与构建 ROP 链的 gadget 工具"
+
+[[item]]
+id = "capstone"
+name = "Capstone"
+category = "security/reverse"
+description = "多架构反汇编框架，提供 cstool 命令"
+binary = "cstool"
+apt = "capstone-tool"
+
+[[item]]
+id = "z3"
+name = "Z3"
+category = "security/reverse"
+description = "SMT 约束求解器，常用于逆向和 CTF 密码题"
+
+[[item]]
+id = "unicorn"
+name = "Unicorn Engine"
+category = "security/reverse"
+description = "基于 QEMU 的 CPU 模拟执行框架"
+binary = ""
+apt = "python3-unicorn"
+fedora = "python3-unicorn"
+
+[[item]]
+id = "keystone"
+name = "Keystone Engine"
+category = "security/reverse"
+description = "多架构汇编器框架"
+binary = ""
+apt = "libkeystone-dev"
+fedora = "keystone"
+
+[[item]]
+id = "pyelftools"
+name = "pyelftools"
+category = "security/reverse"
+description = "解析 ELF/DWARF 的 Python 库"
+binary = "readelf.py"
+arch = "python-pyelftools"
+apt = "python3-pyelftools"
+fedora = "python3-pyelftools"
+
+[[item]]
+id = "ceccomp"
+name = "ceccomp"
+category = "security/reverse"
+description = "反汇编 seccomp BPF 过滤器"
+
+[[item]]
+id = "strace"
+name = "strace"
+category = "security/monitor"
+description = "跟踪进程的系统调用和信号"
+
+[[item]]
+id = "lldb"
+name = "LLDB"
+category = "security/debug"
+description = "LLVM 调试器，支持多架构与源码级调试"
+
+[[item]]
+id = "rr"
+name = "rr"
+category = "security/debug"
+description = "录制与回放程序执行，支持反向调试"
+arch = "rr-git"
+
+[[item]]
+id = "afl++"
+name = "AFL++"
+category = "security/exploit"
+description = "覆盖率引导的二进制模糊测试工具"
+binary = "afl-fuzz"
+
+[[item]]
+id = "pbtk"
+name = "pbtk"
+category = "security/reverse"
+description = "Protobuf 协议逆向与数据提取工具"
+arch = "pbtk-git"
+
+[[item]]
+id = "joern"
+name = "Joern"
+category = "security/reverse"
+description = "基于代码属性图的静态漏洞分析平台"
+
+[[item]]
+id = "nmap"
+name = "Nmap"
+category = "security/network"
+description = "端口扫描、服务识别与 NSE 脚本探测"
+
+[[item]]
+id = "netcat"
+name = "Netcat"
+category = "security/network"
+description = "TCP/UDP 网络连接与调试工具"
+binary = "nc"
+arch = "openbsd-netcat"
+apt = "netcat-openbsd"
+fedora = "nmap-ncat"
+
+[[item]]
+id = "socat"
+name = "Socat"
+category = "security/network"
+description = "双向数据流转发与端口转发工具"
+
+[[item]]
+id = "proxychains-ng"
+name = "ProxyChains-NG"
+category = "security/network"
+description = "强制程序通过代理链访问网络"
+binary = "proxychains4"
+apt = "proxychains4"
+
+[[item]]
+id = "gost"
+name = "GOST"
+category = "security/network"
+description = "支持多种协议的安全隧道与代理转发工具"
+verify = "-V"
+
+[[item]]
+id = "wireshark"
+name = "Wireshark"
+category = "security/traffic"
+description = "图形化网络协议分析器"
+arch = "wireshark-qt"
+
+[[item]]
+id = "tshark"
+name = "TShark"
+category = "security/traffic"
+description = "Wireshark 命令行网络协议分析器"
+arch = "wireshark-cli"
+fedora = "wireshark-cli"
+
+[[item]]
+id = "tcpdump"
+name = "tcpdump"
+category = "security/traffic"
+description = "抓取并分析网络数据包"
+
+[[item]]
+id = "sqlmap"
+name = "sqlmap"
+category = "security/network"
+description = "自动化 SQL 注入检测与利用工具"
+
+[[item]]
+id = "gobuster"
+name = "Gobuster"
+category = "security/network"
+description = "目录、虚拟主机与子域名暴力枚举"
+
+[[item]]
+id = "fscan"
+name = "Fscan"
+category = "security/network"
+description = "内网资产发现与漏洞扫描工具"
+verify = ""
+
+[[item]]
+id = "antsword"
+name = "AntSword"
+category = "security/network"
+description = "中国蚁剑 WebShell 网站管理客户端"
+binary = "antsword"
+verify = ""
+
+[[item]]
+id = "burpsuite"
+name = "Burp Suite Professional"
+category = "security/network"
+description = "本地 Burp Suite Professional Web 安全测试代理"
+binary = "burp"
+verify = ""
+
+[[item]]
+id = "john"
+name = "John the Ripper"
+category = "security/crypto"
+description = "离线口令爆破与哈希破解工具"
+
+[[item]]
+id = "hashcat"
+name = "Hashcat"
+category = "security/crypto"
+description = "GPU/CPU 高速哈希破解工具"
+
+[[item]]
+id = "sagemath"
+name = "SageMath"
+category = "security/crypto"
+description = "数学与密码学计算环境，适合 CTF 密码题"
+binary = "sage"
+
+[[item]]
+id = "yara"
+name = "YARA"
+category = "security/protection"
+description = "基于规则的恶意软件与文件特征扫描"
+
+[[item]]
+id = "steghide"
+name = "Steghide"
+category = "security/forensics"
+description = "JPEG/BMP 隐写嵌入与提取"
+
+[[item]]
+id = "sleuthkit"
+name = "The Sleuth Kit"
+category = "security/forensics"
+description = "磁盘镜像取证分析工具集（fls、icat 等）"
+binary = "fls"
+
+[[item]]
+id = "squashfs-tools"
+name = "SquashFS Tools"
+category = "security/forensics"
+description = "解包固件与镜像中的 SquashFS 文件系统"
+binary = "unsquashfs"
+
+[[item]]
+id = "libewf"
+name = "libewf"
+category = "security/forensics"
+description = "读取与转换 E01/EWF 取证镜像"
+binary = "ewfinfo"
+apt = "ewf-tools"
+
+[[item]]
+id = "sasquatch"
+name = "Sasquatch"
+category = "security/forensics"
+description = "兼容厂商魔改格式的 SquashFS 提取工具"
+
+[[item]]
+id = "chntpw"
+name = "chntpw"
+category = "security/forensics"
+description = "离线重置 Windows 用户密码与编辑 SAM"
+
+[[item]]
+id = "upx"
+name = "UPX"
+category = "security/reverse"
+description = "可执行文件压缩与壳分析"
+apt = "upx-ucl"
+
+[[item]]
+id = "bpftrace"
+name = "bpftrace"
+category = "security/monitor"
+description = "基于 eBPF 的内核与进程跟踪工具"
+
+[[item]]
+id = "pahole"
+name = "pahole"
+category = "security/reverse"
+description = "查看 DWARF/BTF 类型布局，辅助内核漏洞分析"
+apt = "dwarves"
+fedora = "dwarves"
 
 [[item]]
 id = "ffmpeg"
@@ -371,3 +797,355 @@ id = "thunderbird"
 name = "Thunderbird"
 category = "office"
 description = "管理邮件、日历与通讯录"
+
+[[item]]
+id = "bash"
+name = "Bash"
+category = "terminal"
+description = "GNU 命令解释器与脚本运行环境"
+
+[[item]]
+id = "zsh"
+name = "Zsh"
+category = "terminal"
+description = "支持扩展补全和提示符的交互式 Shell"
+
+[[item]]
+id = "fontconfig"
+name = "Fontconfig"
+category = "terminal"
+description = "管理字体匹配与回退规则"
+binary = "fc-match"
+
+[[item]]
+id = "fonts-noto-cjk"
+name = "Noto CJK"
+category = "terminal"
+description = "中文、日文和韩文字体"
+binary = ""
+arch = "noto-fonts-cjk"
+fedora = "google-noto-sans-cjk-vf-fonts"
+
+[[item]]
+id = "fonts-jetbrains-mono"
+name = "JetBrains Mono"
+category = "terminal"
+description = "适合代码编辑的等宽字体"
+binary = ""
+arch = "ttf-jetbrains-mono"
+fedora = "jetbrains-mono-fonts"
+
+[[item]]
+id = "fonts-noto-emoji"
+name = "Noto Color Emoji"
+category = "terminal"
+description = "彩色表情字体"
+binary = ""
+arch = "noto-fonts-emoji"
+apt = "fonts-noto-color-emoji"
+fedora = "google-noto-color-emoji-fonts"
+
+[[item]]
+id = "fastfetch"
+name = "Fastfetch"
+category = "cli"
+description = "显示系统、硬件与桌面环境摘要"
+
+[[item]]
+id = "dust"
+name = "dust"
+category = "cli"
+description = "按空间占用排列目录树"
+apt = "du-dust"
+fedora = "du-dust"
+
+[[item]]
+id = "gdu"
+name = "gdu"
+category = "cli"
+description = "浏览目录与文件的磁盘占用"
+
+[[item]]
+id = "procs"
+name = "procs"
+category = "cli"
+description = "按进程名、端口或资源用量筛选进程"
+
+[[item]]
+id = "tldr"
+name = "Tealdeer"
+category = "cli"
+description = "通过 tldr 查询常用命令示例"
+package = "tealdeer"
+
+[[item]]
+id = "direnv"
+name = "direnv"
+category = "cli"
+description = "按工作目录加载已授权的环境变量"
+
+[[item]]
+id = "stow"
+name = "GNU Stow"
+category = "cli"
+description = "用符号链接管理配置文件"
+
+[[item]]
+id = "trash-cli"
+name = "trash-cli"
+category = "cli"
+description = "将文件移入桌面回收站并支持恢复"
+binary = "trash-put"
+
+[[item]]
+id = "chafa"
+name = "Chafa"
+category = "cli"
+description = "在终端中渲染图片"
+
+[[item]]
+id = "gh"
+name = "GitHub CLI"
+category = "cli"
+description = "管理 GitHub 仓库、议题与合并请求"
+arch = "github-cli"
+deps = ["git"]
+
+[[item]]
+id = "delta"
+name = "Delta"
+category = "cli"
+description = "为 Git 差异提供语法高亮和并排显示"
+package = "git-delta"
+deps = ["git", "less"]
+
+[[item]]
+id = "uv"
+name = "uv"
+category = "cli"
+description = "管理 Python 项目、虚拟环境和工具"
+
+[[item]]
+id = "wl-clipboard"
+name = "wl-clipboard"
+category = "cli"
+description = "通过 wl-copy 和 wl-paste 访问 Wayland 剪贴板"
+binary = "wl-copy"
+
+[[item]]
+id = "libnotify"
+name = "libnotify"
+category = "cli"
+description = "用 notify-send 发送桌面通知"
+binary = "notify-send"
+apt = "libnotify-bin"
+
+[[item]]
+id = "less"
+name = "less"
+category = "cli"
+description = "分页查看命令输出和长文本"
+
+[[item]]
+id = "poppler-utils"
+name = "Poppler 工具集"
+category = "cli"
+description = "提取 PDF 文本、页面和文档信息"
+binary = "pdftotext"
+arch = "poppler"
+
+[[item]]
+id = "xdg-utils"
+name = "xdg-utils"
+category = "cli"
+description = "用默认应用打开文件和链接"
+binary = "xdg-open"
+
+[[item]]
+id = "satty"
+name = "Satty"
+category = "multimedia"
+description = "使用 GTK 4 标注截图并导出图片"
+
+[[item]]
+id = "imagemagick"
+name = "ImageMagick"
+category = "multimedia"
+description = "在命令行转换与合成图片"
+binary = "magick"
+alternative = "convert"
+fedora = "ImageMagick"
+
+[[item]]
+id = "ffmpegthumbnailer"
+name = "FFmpegThumbnailer"
+category = "multimedia"
+description = "从视频中提取缩略图"
+
+[[item]]
+id = "gitui"
+name = "GitUI"
+category = "tui"
+description = "在终端中暂存、提交和查看 Git 历史"
+deps = ["git"]
+
+[[item]]
+id = "oxker"
+name = "Oxker"
+category = "tui"
+description = "查看容器、指标和日志，需可用的 Docker API"
+
+[[item]]
+id = "impala"
+name = "Impala"
+category = "tui"
+description = "通过 iwd 管理无线网络，需自行启用 iwd"
+deps = ["iwd"]
+
+[[item]]
+id = "iwd"
+name = "iNet Wireless Daemon"
+category = "tui"
+description = "无线网络守护进程和 iwctl 命令，不更改当前网络服务"
+binary = "iwctl"
+
+[[item]]
+id = "cava"
+name = "CAVA"
+category = "tui"
+description = "在终端实时显示音频频谱"
+
+[[item]]
+id = "xlings"
+name = "xlings"
+category = "cpp"
+description = "隔离安装和切换工具链与软件包版本"
+
+[[item]]
+id = "mcpp"
+name = "mcpp"
+category = "cpp"
+description = "面向现代 C++ 模块的构建工具，首次构建时按需下载工具链"
+
+[[item]]
+id = "clice"
+name = "clice"
+category = "cpp"
+description = "支持 C++ 模块的语言服务器，通过 clice serve 启动"
+
+[[item]]
+id = "g++"
+name = "G++"
+category = "cpp"
+description = "GNU C++ 编译器与标准库"
+arch = "gcc"
+fedora = "gcc-c++"
+
+[[item]]
+id = "clang"
+name = "Clang"
+category = "cpp"
+description = "LLVM 的 C、C++ 和 Objective-C 编译器"
+deps = ["g++"]
+
+[[item]]
+id = "ninja"
+name = "Ninja"
+category = "cpp"
+description = "按构建文件执行增量并行编译"
+apt = "ninja-build"
+fedora = "ninja-build"
+
+[[item]]
+id = "xmake"
+name = "Xmake"
+category = "cpp"
+description = "通过 Lua 描述和构建跨平台 C/C++ 项目"
+
+[[item]]
+id = "codex"
+name = "Codex CLI"
+category = "ai"
+description = "OpenAI 编程助手，需 Node.js ≥ 16，安装后自行登录"
+deps = ["npm"]
+
+[[item]]
+id = "claude"
+name = "Claude Code"
+category = "ai"
+description = "Anthropic 编程助手，需 Node.js ≥ 18，安装后自行登录"
+deps = ["npm"]
+
+[[item]]
+id = "gemini"
+name = "Gemini CLI"
+category = "ai"
+description = "Google 编程助手，需 Node.js ≥ 20，安装后自行登录"
+deps = ["npm"]
+
+[[item]]
+id = "docker"
+name = "Docker Engine"
+category = "containers"
+description = "Docker 容器引擎与客户端，不主动启用服务或修改用户组"
+apt = "docker.io"
+fedora = "moby-engine"
+
+[[item]]
+id = "docker-compose"
+name = "Docker Compose"
+category = "containers"
+description = "用 Compose 文件编排多容器应用"
+deps = ["docker"]
+ubuntu = "docker-compose-v2"
+
+[[item]]
+id = "podman"
+name = "Podman"
+category = "containers"
+description = "无需常驻守护进程的容器管理工具"
+
+[[item]]
+id = "qemu-img"
+name = "QEMU Image Tool"
+category = "virtualization"
+description = "创建、检查和转换虚拟磁盘"
+apt = "qemu-utils"
+
+[[item]]
+id = "qemu"
+name = "QEMU"
+category = "virtualization"
+description = "模拟本机架构的完整计算机，可配合 KVM 使用"
+binary = "qemu-system-x86_64"
+arm64_binary = "qemu-system-aarch64"
+package = "qemu-system-x86"
+arm64_package = "qemu-system-aarch64"
+arm64_apt = "qemu-system-arm"
+deps = ["qemu-img"]
+
+[[item]]
+id = "libvirt"
+name = "libvirt"
+category = "virtualization"
+description = "管理虚拟机与虚拟网络，含 virsh 客户端"
+binary = "virsh"
+apt = "libvirt-clients"
+fedora = "libvirt-client"
+
+[[item]]
+id = "virt-manager"
+name = "Virtual Machine Manager"
+category = "virtualization"
+description = "通过 libvirt 图形化管理本机虚拟机，需自行配置服务"
+deps = ["qemu", "libvirt", "libvirt-daemon"]
+
+[[item]]
+id = "libvirt-daemon"
+name = "libvirt 守护进程"
+category = "virtualization"
+description = "为本机虚拟化安装 libvirt 服务端，不主动启用服务"
+binary = ""
+arch = "libvirt"
+apt = "libvirt-daemon-system"
+fedora = "libvirt-daemon-kvm"

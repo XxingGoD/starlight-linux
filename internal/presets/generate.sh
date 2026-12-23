@@ -1,5 +1,5 @@
 #!/bin/sh
-# go generate ./internal/presets — regenerate only the unmodified Linux runtime
+# Run from internal/presets to regenerate only the unmodified Linux runtime
 # assets. Files adapted for portability live in assets/ and are not overwritten.
 set -eu
 pin=81286c89a8de312a42170f692401cb76174cdc21

@@ -1,0 +1,15 @@
+[init]
+    defaultBranch = main
+[color]
+    ui = auto
+[diff]
+    algorithm = histogram
+    colorMoved = default
+[branch]
+    sort = -committerdate
+[tag]
+    sort = version:refname
+[alias]
+    st = status --short --branch
+    lg = log --graph --decorate --oneline
+    last = log -1 --stat

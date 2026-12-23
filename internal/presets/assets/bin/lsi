@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+set -euo pipefail
+usage() {
+    printf '%s\n' '用法：lsi [-s 宽x高] [--] [图片或目录…]' \
+        '在终端预览图片首帧，默认扫描当前目录（不递归，不含隐藏项）。' \
+        '每张图默认最多占用 40x16 个字符。'
+}
+size=40x16
+while (($#)); do
+    case $1 in
+        -h|--help) usage; exit 0 ;;
+        -s) size=${2:-}; [[ $size =~ ^[1-9][0-9]{0,2}x[1-9][0-9]{0,2}$ ]] || { usage >&2; exit 2; }; shift 2 ;;
+        --) shift; break ;;
+        -*) usage >&2; exit 2 ;;
+        *) break ;;
+    esac
+done
+for cmd in chafa file; do
+    command -v "$cmd" >/dev/null || { printf 'lsi: 缺少 %s\n' "$cmd" >&2; exit 127; }
+done
+show() {
+    local path=$1 mime
+    if [[ -f $path && -r $path ]]; then
+        mime=$(file -Lb --mime-type -- "$path") || return 1
+        if [[ $mime == image/* ]]; then
+            printf '%q\n' "$path"
+            chafa --animate=off --size="$size" -- "$path"
+            return
+        fi
+    fi
+    if [[ $2 == explicit ]]; then
+        printf '不是可读图片：%q\n' "$path" >&2
+        return 1
+    fi
+}
+(($#)) || set -- .
+shopt -s nullglob
+status=0
+for path do
+    if [[ -d $path && -r $path && -x $path ]]; then
+        for item in "$path"/*; do show "$item" scanned || status=1; done
+    else
+        show "$path" explicit || status=1
+    fi
+done
+exit "$status"

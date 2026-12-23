@@ -1,2 +1,7 @@
 /starlight
 /dist/
+/target/
+/.mcpp/
+/compile_commands.json
+/.cache/
+/generated/
