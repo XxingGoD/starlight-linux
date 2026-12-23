@@ -9,6 +9,7 @@
 #include <vector>
 import starlight.core;
 import starlight.packages;
+import starlight.plugins;
 import starlight.deploy;
 import starlight.presets;
 import starlight.ui;
@@ -97,6 +98,16 @@ int start(int argc, char **argv) {
     diagnosis->add_option("names", args);
     auto paths = sub("path", "输出去重的 PATH，保留首个绝对路径并将用户命令目录置顶");
     paths->add_option("--shell", shell, "生成 sh / bash / zsh / fish 环境语句，不写入启动文件");
+    auto plugin = sub("plugin", "管理本地软件插件（每个原生软件一个 TOML 文件）");
+    plugin->require_subcommand(0, 1);
+    plugin->add_subcommand("example", "输出可直接使用的 tree 软件描述文件");
+    plugin->add_subcommand("dir", "显示本地插件目录");
+    plugin->add_subcommand("list", "查看已注册的插件和当前平台的包名");
+    plugin->add_subcommand("check", "只读校验本地索引及可选的文件或目录")->add_option("paths", args);
+    plugin->add_subcommand("add", "校验并注册文件或目录，不安装软件、不覆盖已有条目")
+        ->add_option("paths", args)->required();
+    plugin->add_subcommand("remove", "按 ID 移除本地插件，不卸载软件")
+        ->add_option("id", args)->expected(1)->required();
     auto find = sub("search", "搜索软件（也可用 list）")->alias("list");
     find->add_option("keywords", args, "二级分类支持多词同时匹配，例如：本地调试 gdb");
     find->add_flag("--categories", listCategories, "列出匹配的分类路径、名称和项目数");
@@ -160,6 +171,10 @@ int start(int argc, char **argv) {
         return 0;
     }
     auto s = detect();
+    if (*plugin) {
+        const auto actions = plugin->get_subcommands();
+        return plugin_command(s, actions.empty() ? "list" : actions.front()->get_name(), args);
+    }
     if (*diagnosis) {
         doctor(s, args);
         return 0;
@@ -231,6 +246,8 @@ int start(int argc, char **argv) {
                       << i.homepage << '\n';
         return 0;
     }
+    SoftwareCatalog software_index;
+    auto &items = software_index.items;
     if (*find) {
         std::string query;
         for (const auto &arg : args) {
@@ -239,10 +256,10 @@ int start(int argc, char **argv) {
             query += arg;
         }
         const CatalogFilter match(category, std::move(query));
-        const auto options = catalog(s);
+        software_index.load(s);
         std::map<std::string_view, int> counts;
         bool found = false;
-        for (const auto &i : options) {
+        for (const auto &i : items) {
             if (!match(i))
                 continue;
             found = true;
@@ -253,7 +270,8 @@ int start(int argc, char **argv) {
                     ++counts[parent];
             } else {
                 std::cout << (i.installed ? "[✓] " : "[ ] ") << i.category << '\t' << i.id << '\t'
-                          << i.name << " · " << i.description << '\t' << i.homepage << '\n';
+                          << i.name << " · " << i.description
+                          << (software_index.pages.contains(i.id) ? " · 本地插件" : "") << '\t' << i.homepage << '\n';
             }
         }
         if (!found)
@@ -262,7 +280,6 @@ int start(int argc, char **argv) {
             std::cout << id << '\t' << category_label(id) << '\t' << count << '\n';
         return 0;
     }
-    std::vector<Item> items;
     auto m = profile(prof);
     m.bootstrap = full;
     m.mode = mode;
@@ -286,7 +303,7 @@ int start(int argc, char **argv) {
     if (empty) {
         std::vector<Option> software, personal, tools;
         if (!resourcesOnly) {
-            items = catalog(s);
+            software_index.load(s);
             software = filter({items.begin(), items.end()});
         }
         if (*preview) {
@@ -309,14 +326,14 @@ int start(int argc, char **argv) {
     auto dest = targets(s, m);
     add_dependencies(m);
     if (!m.packages.empty() && items.empty())
-        items = catalog(s);
+        software_index.load(s);
     auto steps = plan(s, items, m.packages);
     header();
     bool pending = false;
     for (auto &step : steps) {
         pending |= !step.item.installed;
         std::cout << (step.item.installed ? "  ✓ " : "  + ") << step.item.id << "  " << step.source
-                  << '\n';
+                  << (software_index.pages.contains(step.item.id) ? " · 本地插件" : "") << '\n';
     }
     const bool highlight = color();
     for (size_t k = 0; k < dest.size(); ++k) {

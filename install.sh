@@ -3,7 +3,7 @@
 set -euo pipefail
 version=v0.5.5
 repo=https://github.com/XxingGoD/starlight-linux
-source_digest=543029e59a73c6cf374b1ad56d603f7b4bab4755b4c7ec07accaae41e09801b8
+source_digest=aa3caedde48fd42ed84237a943b2ea5668d15577ab9fa0bf6b937de12758d200
 local_dir=
 archive=
 while (($#)); do
@@ -25,8 +25,8 @@ if [[ -n $archive ]]; then
   dest=$dir/$asset
 else
   case $(uname -sm) in
-    'Linux x86_64') asset=starlight-linux-amd64; digest=ebbf4b0c70bcffe4272a4dc8be84cce940b4c3d7eabd2eb389cf3878e97704d5 ;;
-    'Linux aarch64'|'Linux arm64') asset=starlight-linux-arm64; digest=1044e9b7bcd6f68c5d6ab0fb751672a28bdcbed93742dc3504956348b7222df3 ;;
+    'Linux x86_64') asset=starlight-linux-amd64; digest=dff7835a692364efa2744a2857036a495d64a0110cc69dab691e1ecf1e5f66f1 ;;
+    'Linux aarch64'|'Linux arm64') asset=starlight-linux-arm64; digest=a0b65a21f1c1bed137100fa3f11eb5aab7120953f86c0eb239c1a4ab465a3540 ;;
     *) echo '需要 Linux x86_64 或 ARM64。' >&2; exit 1 ;;
   esac
   dir=${XDG_BIN_HOME:-$HOME/.local/bin}
