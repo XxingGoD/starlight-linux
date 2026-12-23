@@ -93,22 +93,62 @@ std::string ida_install_dir() {
         return {};
     return text.substr(quote + 1, end - quote - 1);
 }
-bool ida_installed() {
-    if (!executable("ida").empty() || !executable("idat").empty())
-        return true;
-    auto dir = ida_install_dir();
-    if (dir.empty())
-        return false;
+bool has_ida_binary(const fs::path &dir) {
     for (const char *name : {"ida", "idat", "ida64", "idat64"}) {
         std::error_code ec;
-        if (fs::is_regular_file(fs::path(dir) / name, ec))
+        auto path = dir / name;
+        if (fs::is_regular_file(path, ec) && access(path.c_str(), X_OK) == 0)
             return true;
     }
     return false;
 }
-bool installed(const Item &i) {
+bool ida_installed() {
+    if (!executable("ida").empty() || !executable("idat").empty())
+        return true;
+    auto dir = ida_install_dir();
+    if (!dir.empty() && has_ida_binary(dir))
+        return true;
+    const std::string home = env("HOME");
+    if (home.empty())
+        return false;
+    auto root = fs::path(home) / "CtfTools";
+    std::error_code ec;
+    if (has_ida_binary(root / "IDA9.5"))
+        return true;
+    if (!fs::is_directory(root, ec))
+        return false;
+    for (fs::directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec)) {
+        if (it->path().filename().string().starts_with("IDA") &&
+            has_ida_binary(it->path()))
+            return true;
+    }
+    return false;
+}
+bool pwncli_works(const fs::path &p) {
+    return !p.empty() && access(p.c_str(), X_OK) == 0 && fs::is_regular_file(p) &&
+           !run({p.string(), "--version"}, true);
+}
+fs::path pwncli_local(const System &s) {
+    for (const char *rel : {"CtfTools/.venv/bin/pwncli", "CtfTools/PwnVenv/bin/pwncli"}) {
+        auto candidate = s.home / rel;
+        if (pwncli_works(candidate))
+            return candidate;
+    }
+    return {};
+}
+fs::path pwncli_existing(const System &s, const Item &i) {
+    auto found = executable(i.binary);
+    if (!found.empty() && pwncli_works(found))
+        return found;
+    return pwncli_local(s);
+}
+bool installed(const System &s, const Item &i) {
     if (i.id == "ida")
         return ida_installed();
+    if (i.id == "pwncli") {
+        auto found = executable(i.binary);
+        return !found.empty() && pwncli_works(found);
+    }
     if (i.binary.empty()) {
         if (i.manager == "apt")
             return capture({"dpkg-query", "-W", "-f=${db:Status-Status}", i.pkg}) == "installed";
@@ -164,7 +204,7 @@ std::vector<Item> catalog(const System &s) {
             i.pkg = variant("apt", std::move(i.pkg));
         i.pkg = variant(s.distro, std::move(i.pkg));
         i.deps = strings(t, "deps");
-        i.installed = installed(i);
+        i.installed = installed(s, i);
         auto pin = pins[i.id].as_table();
         if (pin && pin->contains("npm")) {
             i.npm = field(*pin, "npm");
@@ -228,8 +268,9 @@ std::vector<Step> plan(const System &s, const std::vector<Item> &all, const Stri
             return;
         state[id] = 1;
         auto &i = *by.at(id);
-        for (auto &dep : i.deps)
-            visit(visit, dep);
+        if (!i.installed)
+            for (auto &dep : i.deps)
+                visit(visit, dep);
         bool upstream = i.upstream || (!i.digest.empty() && i.id == "neovim" &&
                         (s.manager == "apt" || !executable(i.binary).empty()));
         std::string source = "已安装";
@@ -239,7 +280,7 @@ std::vector<Step> plan(const System &s, const std::vector<Item> &all, const Stri
             else if (i.id == "burpsuite")
                 source = "本地 CtfTools/BurpSuitePro";
             else if (i.id == "pwncli")
-                source = "PyPI (SHA256)";
+                source = pwncli_local(s).empty() ? "PyPI (SHA256)" : "复用已有 pwncli";
             else if (s.manager == "仅配置")
                 throw runtime_error("当前发行版不支持安装：" + id);
             else if (upstream && i.digest.empty())
@@ -300,7 +341,7 @@ void publish(const System &s, const Item &i, Temp &stage, const std::vector<Entr
             fs::create_symlink(e.source, e.target);
             ++count;
         }
-        if (!installed(i))
+        if (!installed(s, i))
             throw runtime_error("安装后未找到可用命令：" + i.id);
     } catch (...) {
         while (count)
@@ -321,6 +362,42 @@ void npm_install(const System &s, const Item &i) {
     publish(s, i, stage, {{stage.path / "bin" / i.binary, s.bin / i.binary}});
 }
 void pwncli_install(const System &s, const Item &i) {
+    auto target = s.bin / i.binary;
+    auto status = fs::symlink_status(target);
+    bool present = fs::exists(status);
+    bool dangling = fs::is_symlink(status) && !fs::exists(target);
+    auto existing = pwncli_existing(s, i);
+    if (!existing.empty()) {
+        if (dangling) {
+            fs::remove(target);
+            progress("移除失效链接：" + target.string());
+            present = false;
+        }
+        if (present) {
+            std::error_code ec;
+            if (fs::equivalent(existing, target, ec) && !ec) {
+                if (!installed(s, i))
+                    throw runtime_error("pwncli 不可用：" + target.string());
+                return;
+            }
+            throw runtime_error("拒绝覆盖：" + target.string());
+        }
+        fs::create_directories(target.parent_path());
+        fs::create_symlink(existing, target);
+        if (!installed(s, i)) {
+            fs::remove(target);
+            throw runtime_error("复用 pwncli 后仍不可用：" + existing.string());
+        }
+        progress("复用已有 pwncli：" + existing.string());
+        return;
+    }
+    if (dangling) {
+        fs::remove(target);
+        progress("移除失效链接：" + target.string());
+        present = false;
+    }
+    if (present)
+        throw runtime_error("拒绝覆盖：" + target.string());
     if (i.url.empty() || i.digest.size() != 64)
         throw runtime_error("pwncli 缺少 wheel 下载配置");
     Strings tools;
@@ -513,6 +590,8 @@ void burpsuite_install(const System &s, const Item &i) {
     publish(s, i, stage, {{bin, s.bin / "burp"}});
 }
 void ida_install(const System &s) {
+    if (ida_installed())
+        return;
     Temp work(fs::temp_directory_path());
     auto script = work.path / "ida-install";
     write_file(script, asset("bin/ida-install"), 0700);
@@ -558,7 +637,7 @@ void install(const System &s, const std::vector<Step> &steps) {
         }
         native(s, names);
         for (auto *i : pending)
-            if (!installed(*i) && !expose(s, *i)) {
+            if (!installed(s, *i) && !expose(s, *i)) {
                 if (i->digest.empty())
                     throw runtime_error("安装后未找到：" + i->id);
                 release(s, *i);
@@ -567,12 +646,12 @@ void install(const System &s, const std::vector<Step> &steps) {
     };
     for (auto &step : steps) {
         auto &i = step.item;
-        if (installed(i) || expose(s, i))
+        if (installed(s, i) || expose(s, i))
             continue;
         if (i.id == "ida") {
             flush();
             ida_install(s);
-            if (!installed(i))
+            if (!installed(s, i))
                 throw runtime_error("安装后未找到 IDA 可执行文件");
             continue;
         }

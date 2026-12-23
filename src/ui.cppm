@@ -2,6 +2,7 @@ module;
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <functional>
 #include <map>
 #include <sstream>
 #include <string>
@@ -222,6 +223,70 @@ void append_lines(Elements &rows, std::string_view line, int width, int limit, C
         rows.push_back(text(part) | ftxui::color(ink));
     }
 }
+std::vector<std::string> wrap_text(std::string_view input, int width) {
+    width = std::max(width, 4);
+    std::vector<std::string> out;
+    size_t start = 0;
+    while (start <= input.size()) {
+        auto nl = input.find('\n', start);
+        auto raw = input.substr(start, nl == input.npos ? input.size() - start : nl - start);
+        std::string line;
+        line.reserve(raw.size());
+        for (char c : raw) {
+            if (c == '\t')
+                line += "    ";
+            else
+                line.push_back(c);
+        }
+        auto cells = Utf8ToGlyphs(line);
+        if (cells.empty()) {
+            out.emplace_back();
+        } else {
+            size_t at = 0;
+            while (at < cells.size()) {
+                size_t end = std::min(cells.size(), at + size_t(width));
+                if (end < cells.size() && cells[end].empty() && end > at + 1)
+                    --end;
+                if (end <= at)
+                    end = at + 1;
+                std::string part;
+                for (size_t k = at; k < end; ++k)
+                    part += cells[k];
+                out.push_back(std::move(part));
+                at = end;
+            }
+        }
+        if (nl == input.npos)
+            break;
+        start = nl + 1;
+        if (start == input.size())
+            break;
+    }
+    if (out.empty())
+        out.emplace_back();
+    return out;
+}
+Color viewer_color(std::string_view line, bool rgb) {
+    if (!rgb)
+        return Color::Default;
+    auto first = line.find_first_not_of(" \t");
+    if (first == std::string_view::npos)
+        return Color::Default;
+    auto body = line.substr(first);
+    if (line.starts_with("── ") || body.starts_with("个人配置：") || body.starts_with("目标：") ||
+        body.starts_with("说明：") || body.starts_with("依赖：") || body.starts_with("文件 ("))
+        return Color::RGB(84, 210, 248);
+    if (body.starts_with("#") || body.starts_with(";") || body.starts_with("//") ||
+        body.starts_with("--"))
+        return Color::RGB(140, 150, 162);
+    auto close = body.find(']');
+    if (body.starts_with("[") && close != std::string_view::npos &&
+        body.substr(close + 1).find_first_not_of(" \t") == std::string_view::npos)
+        return Color::RGB(224, 175, 104);
+    if (line.starts_with("  /"))
+        return Color::RGB(103, 221, 173);
+    return Color::Default;
+}
 Elements details(const Panel &p, int w, int h, Color accent, Color ok) {
     Elements rows;
     if (p.visible.empty() || h < 5)
@@ -274,6 +339,7 @@ constexpr std::pair<std::string_view, std::string_view> shortcuts[] = {
     {"↑ ↓ / k j", "移动光标"},        {"← → / h l", "切换分类"},
     {"Tab / Shift+Tab", "切换页面"},    {"Space", "勾选或取消"},
     {"a", "全选或取消当前结果"},         {"Enter", "查看安装计划"},
+    {"v", "查看个人配置内容"},
     {"/ 或 Ctrl+F", "开始搜索"},         {"Backspace", "删除一个字符"},
     {"Ctrl+U", "清空搜索"},              {"Enter / Esc", "确认或取消搜索"},
     {"Esc / q", "退出选择"},             {"Ctrl+C", "直接退出"},
@@ -295,7 +361,8 @@ Element shortcut_help(int w, int h, int &offset, Color accent) {
 } // namespace sl
 export namespace sl {
 Selection choose(const System &s, const std::vector<Option> &options, const std::vector<Option> &configs,
-                 const std::vector<Option> &scripts, std::string_view category) {
+                 const std::vector<Option> &scripts, std::string_view category,
+                 std::function<std::string(const std::string &)> viewer = {}) {
     using namespace ftxui;
     if (!interactive())
         throw runtime_error("请选择交互终端，或指定软件、配置、脚本或 --profile");
@@ -309,8 +376,10 @@ Selection choose(const System &s, const std::vector<Option> &options, const std:
     auto any = [&] { return software.checked || profile.checked || tools.checked; };
     int active = 0;
     bool searching = false, accepted = false, help = false, rgb = sl::color();
-    int help_offset = 0;
-    std::string saved_query;
+    bool viewing = false;
+    int help_offset = 0, view_offset = 0, view_width = 0, view_rows = 1;
+    std::string saved_query, view_title, view_text;
+    std::vector<std::string> view_lines;
     auto begin_search = [&] {
         if (!searching)
             saved_query = tabs[active]->query;
@@ -343,6 +412,8 @@ Selection choose(const System &s, const std::vector<Option> &options, const std:
             headings.push_back(heading | reflect(t.tab));
         }
         headings.push_back(filler());
+        if (viewer && tabs[active] == &profile)
+            headings.push_back(text(" v 查看配置 ") | dim);
         headings.push_back(text(" 帮助 ") | ftxui::color(accent) | reflect(help_button));
         page.push_back(hbox(std::move(headings)));
         auto query = searching ? hbox({text(p.query), text("▏") | focus}) | xframe | ftxui::color(accent)
@@ -403,6 +474,38 @@ Selection choose(const System &s, const std::vector<Option> &options, const std:
         if (!footer.empty())
             page.push_back(vbox(std::move(footer)));
         auto body = vbox(std::move(page));
+        if (viewing) {
+            auto [vw, vh] = Terminal::Size();
+            int box_w = std::clamp(vw - 4, 24, 120);
+            int inner_w = std::max(4, box_w - 4);
+            if (view_width != inner_w) {
+                view_lines = wrap_text(view_text, inner_w);
+                view_width = inner_w;
+            }
+            view_rows = std::max(1, vh - 6);
+            view_offset = std::clamp(view_offset, 0, std::max(0, int(view_lines.size()) - view_rows));
+            Elements content;
+            for (int k = 0; k < view_rows && view_offset + k < int(view_lines.size()); ++k) {
+                const auto &line = view_lines[view_offset + k];
+                auto row = text(line);
+                auto tint = viewer_color(line, rgb);
+                if (tint != Color::Default)
+                    row = row | ftxui::color(tint);
+                if (line.starts_with("── ") || line.starts_with("个人配置："))
+                    row = row | bold;
+                content.push_back(row);
+            }
+            if (content.empty())
+                content.push_back(text("（无内容）") | dim);
+            auto footer = text("↑↓ / j k 滚动 · PgUp / PgDn · Esc / q 关闭  " +
+                               std::to_string(std::min(view_offset + 1, int(view_lines.size()))) + "/" +
+                               std::to_string(view_lines.size())) |
+                          hcenter | dim;
+            auto panel = window(text(" 配置内容 · " + view_title + " ") | bold | ftxui::color(accent),
+                                vbox({vbox(std::move(content)) | flex, footer})) |
+                         size(WIDTH, EQUAL, box_w) | clear_under | center;
+            return dbox({body | dim, panel});
+        }
         return help ? dbox({body | dim, shortcut_help(w, h, help_offset, accent)}) : body;
     });
     component |= CatchEvent([&](Event e) {
@@ -410,6 +513,31 @@ Selection choose(const System &s, const std::vector<Option> &options, const std:
         std::string key = e.is_character() ? e.character() : "";
         if (e == Event::CtrlC) {
             screen.Exit();
+            return true;
+        }
+        if (viewing) {
+            if (e == Event::Escape || key == "q")
+                viewing = false;
+            else if (e == Event::ArrowUp || key == "k")
+                --view_offset;
+            else if (e == Event::ArrowDown || key == "j")
+                ++view_offset;
+            else if (e == Event::PageUp)
+                view_offset -= view_rows;
+            else if (e == Event::PageDown)
+                view_offset += view_rows;
+            else if (e == Event::Home)
+                view_offset = 0;
+            else if (e == Event::End)
+                view_offset = std::max(0, int(view_lines.size()) - view_rows);
+            else if (e.is_mouse()) {
+                auto m = e.mouse();
+                if (m.button == Mouse::WheelUp)
+                    --view_offset;
+                else if (m.button == Mouse::WheelDown)
+                    ++view_offset;
+            }
+            view_offset = std::clamp(view_offset, 0, std::max(0, int(view_lines.size()) - view_rows));
             return true;
         }
         if (e == Event::F1) {
@@ -520,7 +648,18 @@ Selection choose(const System &s, const std::vector<Option> &options, const std:
             p.toggle();
         else if (key == "a")
             p.all();
-        else if (key == "j" || e == Event::ArrowDown)
+        else if (key == "v" && viewer && tabs[active] == &profile && !p.visible.empty()) {
+            const auto &item = p.items[p.visible[p.pos]];
+            view_title = item.name;
+            try {
+                view_text = viewer(item.id);
+            } catch (const std::exception &error) {
+                view_text = std::string("无法查看配置：") + error.what();
+            }
+            viewing = true;
+            view_offset = 0;
+            view_width = 0;
+        } else if (key == "j" || e == Event::ArrowDown)
             p.move(1);
         else if (key == "k" || e == Event::ArrowUp)
             p.move(-1);

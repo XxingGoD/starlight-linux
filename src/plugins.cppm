@@ -243,7 +243,7 @@ struct SoftwareCatalog {
             if (!index.resolve(r))
                 continue;
             r.item.homepage = pages.emplace(id, std::move(r.homepage)).first->second;
-            r.item.installed = installed(r.item);
+            r.item.installed = installed(s, r.item);
             items.push_back(std::move(r.item));
         }
     }

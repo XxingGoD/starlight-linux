@@ -131,6 +131,36 @@ def find_installer(directory: Path, filename: str, size: int):
     return None
 
 
+def has_ida(prefix: Path) -> bool:
+    return any(
+        (prefix / name).is_file() and os.access(prefix / name, os.X_OK)
+        for name in ("ida", "ida64", "idat", "idat64")
+    )
+
+
+def write_config(prefix: Path) -> Path:
+    ida_user = Path(os.environ.get("IDAUSR") or Path.home() / ".idapro")
+    ida_user.mkdir(parents=True, exist_ok=True)
+    config_path = ida_user / "ida-config.json"
+    config = {}
+    if config_path.exists():
+        try:
+            loaded = json.loads(config_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                config = loaded
+        except (OSError, ValueError):
+            config = {}
+    paths = config.setdefault("Paths", {})
+    if not isinstance(paths, dict):
+        paths = {}
+        config["Paths"] = paths
+    paths["ida-install-dir"] = str(prefix)
+    tmp = config_path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(config, indent=4, ensure_ascii=False) + "\n", encoding="utf-8")
+    tmp.replace(config_path)
+    return config_path
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="从 hexrays.su Torrent 下载 IDA 安装程序并进行无人值守安装。"
@@ -145,6 +175,18 @@ def main() -> int:
     parser.add_argument("--list", action="store_true", help="下载 torrent 并列出其中文件")
     parser.add_argument("--force", action="store_true", help="目标目录非空时仍继续安装")
     args = parser.parse_args()
+
+    prefix = Path(args.prefix).expanduser().resolve() if args.prefix else (
+        (Path.home() / "CtfTools" / f"IDA{args.version}").resolve()
+    )
+    if not args.list and not args.download_only and not args.force and args.installer is None:
+        if has_ida(prefix):
+            config_path = write_config(prefix)
+            print(f"已检测到 IDA 安装：{prefix}，跳过重复安装。")
+            print(f"已写入：{config_path}")
+            return 0
+        if prefix.exists() and any(prefix.iterdir()):
+            raise SystemExit(f"目标目录已存在且非空：{prefix}；请用 --prefix 指定新目录或加 --force")
 
     arch = detect_arch(args.arch)
     cache = Path(args.cache_dir).expanduser() if args.cache_dir else (
@@ -199,9 +241,6 @@ def main() -> int:
         print(installer)
         return 0
 
-    prefix = Path(args.prefix).expanduser() if args.prefix else (
-        Path.home() / "CtfTools" / f"IDA{args.version}"
-    )
     if prefix.exists() and any(prefix.iterdir()) and not args.force:
         raise SystemExit(f"目标目录已存在且非空：{prefix}；请用 --prefix 指定新目录或加 --force")
     prefix.parent.mkdir(parents=True, exist_ok=True)
@@ -216,25 +255,7 @@ def main() -> int:
     if not any((prefix / name).exists() for name in ("ida", "ida64", "idat", "idat64")):
         raise SystemExit(f"安装结束后未找到 IDA 可执行文件：{prefix}")
 
-    ida_user = Path(os.environ.get("IDAUSR") or Path.home() / ".idapro")
-    ida_user.mkdir(parents=True, exist_ok=True)
-    config_path = ida_user / "ida-config.json"
-    config = {}
-    if config_path.exists():
-        try:
-            loaded = json.loads(config_path.read_text(encoding="utf-8"))
-            if isinstance(loaded, dict):
-                config = loaded
-        except (OSError, ValueError):
-            config = {}
-    paths = config.setdefault("Paths", {})
-    if not isinstance(paths, dict):
-        paths = {}
-        config["Paths"] = paths
-    paths["ida-install-dir"] = str(prefix)
-    tmp = config_path.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(config, indent=4, ensure_ascii=False) + "\n", encoding="utf-8")
-    tmp.replace(config_path)
+    config_path = write_config(prefix)
     print(f"已写入：{config_path}")
     print("下一步：starlight config ida -y  # 部署迁移的 IDA 插件")
     print("本脚本只下载并运行 Linux 安装程序，不下载 torrent 中的 kg_patch/keygen 文件。")

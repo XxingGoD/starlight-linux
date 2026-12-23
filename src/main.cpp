@@ -84,7 +84,8 @@ int start(int argc, char **argv) {
     cli.set_version_flag("-v,--version", "starlight 0.5.5");
     cli.set_help_flag("-h,--help", "查看帮助");
     bool plain = false, yes = false, dry = false, full = false, one = false;
-    bool listResources = false, exportScripts = false, withDeps = false, listCategories = false;
+    bool listResources = false, viewConfig = false, exportScripts = false, withDeps = false,
+         listCategories = false;
     std::string category, prof, mode = "link", output, shell;
     Strings args, extra, scriptIds;
     cli.add_flag("--no-color", plain, "关闭颜色");
@@ -117,6 +118,7 @@ int start(int argc, char **argv) {
         c->add_option("names", args);
         c->add_flag("--list", listResources, "列出分类及依赖，可附加单个搜索词");
     }
+    configs->add_flag("--view", viewConfig, "只读查看配置内容，不部署或修改文件");
     auto get = sub("download", "提取内嵌个人配置，可选指定名称，不切换配置")->alias("export");
     get->add_option("names", args);
     get->add_flag("--scripts", exportScripts, "导出独立可执行脚本，不安装依赖");
@@ -238,6 +240,17 @@ int start(int argc, char **argv) {
             throw runtime_error("没有匹配的项目");
         return options;
     };
+    if (viewConfig) {
+        if (listResources)
+            throw runtime_error("--view 不能与 --list 同时使用");
+        if (!category.empty())
+            throw runtime_error("--view 不能与分类筛选混用");
+        if (args.empty())
+            throw runtime_error("请指定要查看的配置");
+        for (auto &id : args)
+            std::cout << preview_config(s, id, color());
+        return 0;
+    }
     if (listResources) {
         if (args.size() > 1)
             throw runtime_error("--list 只接受一个搜索词");
@@ -317,7 +330,8 @@ int start(int argc, char **argv) {
                 personal = filter(choices(false, &s));
             if (*scripts)
                 tools = filter(choices(true, &s));
-            auto selected = choose(s, software, personal, tools, category);
+            auto selected = choose(s, software, personal, tools, category,
+                                   [&](const std::string &id) { return preview_config(s, id); });
             if (selected.configs.empty() && selected.scripts.empty() && selected.packages.empty())
                 return 0;
             static_cast<Selection &>(m) = std::move(selected);

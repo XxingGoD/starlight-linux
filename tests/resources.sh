@@ -2,6 +2,7 @@
 # Isolated tests for packaged resources, shortcuts and search-path edge cases.
 set -euo pipefail
 sl=$(realpath "${1:-dist/starlight-linux-amd64}")
+ida_script=$(realpath "$(dirname "$0")/../internal/presets/assets/bin/ida-install")
 root=$(mktemp -d)
 trap 'rm -rf -- "$root"' EXIT
 cd "$root"
@@ -53,8 +54,19 @@ reject scripts --list ida-install
 "$sl" search --category security/exploit pwncli | grep -F $'\tpwncli\t'
 "$sl" plan pwncli --dry-run >out
 grep -Fq 'PyPI (SHA256)' out
-"$sl" config --list pwncli | grep -F pwncli
-"$sl" plan srk-toolbox --dry-run >out
+ "$sl" config --list pwncli | grep -F pwncli
+ "$sl" config --view pwncli >out
+ grep -Fq '个人配置：pwncli 配置 [pwncli]' out
+ grep -Fq "$root/.pwncli.conf" out
+ grep -Fq 'libs_dir=~/CtfTools/glibc-all-in-one/libs' out
+ "$sl" config --view ida >out
+ grep -Fq '文件 (27)：' out
+ grep -Fq 'pwn_helper.so' out
+ grep -Fq '二进制文件' out
+ [[ ! -e .pwncli.conf && ! -e .idapro ]]
+ reject config --view --list fish
+ reject config --view
+ "$sl" plan srk-toolbox --dry-run >out
 grep -Fq 'GitHub' out
 "$sl" plan antsword --dry-run >out
 grep -Fq 'antsword' out
@@ -138,13 +150,52 @@ grep -F '命令冲突 1 · 无法解析链接 1' out
 expected="$root/bin:$root/first:$root/second:$bad"
 [[ $(PATH=$path "$sl" path) == "$expected" ]]
 [[ $(PATH=$expected "$sl" path) == "$expected" ]]
-for shell in bash zsh fish; do
-    init=$(PATH=$path "$sl" path --shell "$shell")
-    if [[ $shell == fish ]]; then
-        actual=$(fish --no-config -c "$init; string join : \$PATH")
-    else
-        actual=$("$shell" -c "$init; printf '%s' \"\$PATH\"")
-    fi
-    [[ $actual == "$expected" && ! -e injected ]]
+ for shell in bash zsh fish; do
+     init=$(PATH=$path "$sl" path --shell "$shell")
+     if [[ $shell == fish ]]; then
+         actual=$(fish --no-config -c "$init; string join : \$PATH")
+     else
+         actual=$("$shell" -c "$init; printf '%s' \"\$PATH\"")
+     fi
+     [[ $actual == "$expected" && ! -e injected ]]
+ done
+# Existing pwncli installations are reused and repaired without downloading another venv.
+pkg="$root/reuse"
+mkdir -p "$pkg/bin" "$pkg/CtfTools/.venv/bin"
+for name in python3 patchelf; do
+    printf '#!/bin/sh\nexit 0\n' >"$pkg/bin/$name"
+    chmod +x "$pkg/bin/$name"
 done
+printf '#!/bin/sh\nexit 0\n' >"$pkg/CtfTools/.venv/bin/pwncli"
+chmod +x "$pkg/CtfTools/.venv/bin/pwncli"
+ln -s "$pkg/CtfTools/PwnVenv/bin/pwncli" "$pkg/bin/pwncli"
+env -i HOME="$pkg" XDG_CONFIG_HOME="$pkg/cfg" XDG_DATA_HOME="$pkg/data" XDG_STATE_HOME="$pkg/state" \
+    XDG_BIN_HOME="$pkg/bin" PATH=/nonexistent NO_COLOR=1 "$sl" plan pwncli --dry-run >pwnplan
+grep -Fq '复用已有 pwncli' pwnplan
+env -i HOME="$pkg" XDG_CONFIG_HOME="$pkg/cfg" XDG_DATA_HOME="$pkg/data" XDG_STATE_HOME="$pkg/state" \
+    XDG_BIN_HOME="$pkg/bin" PATH=/nonexistent NO_COLOR=1 "$sl" install pwncli -y >pwnout
+grep -Fq '移除失效链接' pwnout
+grep -Fq "复用已有 pwncli：$pkg/CtfTools/.venv/bin/pwncli" pwnout
+[[ $(readlink "$pkg/bin/pwncli") == "$pkg/CtfTools/.venv/bin/pwncli" && ! -e "$pkg/data" ]]
+env -i HOME="$pkg" XDG_CONFIG_HOME="$pkg/cfg" XDG_DATA_HOME="$pkg/data" XDG_STATE_HOME="$pkg/state" \
+    XDG_BIN_HOME="$pkg/bin" PATH=/nonexistent NO_COLOR=1 "$sl" install pwncli -y >pwnagain
+grep -Fq '已满足软件要求' pwnagain
+# IDA installed outside PATH or config is detected; dependencies are not reinstalled.
+mkdir -p "$pkg/CtfTools/IDA9.5"
+printf '#!/bin/sh\nexit 0\n' >"$pkg/CtfTools/IDA9.5/ida"
+chmod +x "$pkg/CtfTools/IDA9.5/ida"
+env -i HOME="$pkg" XDG_CONFIG_HOME="$pkg/cfg" XDG_DATA_HOME="$pkg/data" XDG_STATE_HOME="$pkg/state" \
+    XDG_BIN_HOME="$pkg/bin" PATH=/nonexistent NO_COLOR=1 "$sl" plan ida --dry-run >idaplan
+grep -Fq '✓ ida' idaplan
+if grep -Fq aria2 idaplan; then
+    echo 'installed IDA must not schedule its dependencies' >&2
+    exit 1
+fi
+env -i HOME="$pkg" XDG_CONFIG_HOME="$pkg/cfg" XDG_DATA_HOME="$pkg/data" XDG_STATE_HOME="$pkg/state" \
+    XDG_BIN_HOME="$pkg/bin" PATH=/nonexistent NO_COLOR=1 "$sl" install ida -y >idaout
+grep -Fq '已满足软件要求' idaout
+# The standalone installer registers an existing prefix and skips downloading.
+env -i HOME="$pkg" PATH=/usr/bin:/bin python3 "$ida_script" --version 9.5 >ida-script
+grep -Fq '跳过重复安装' ida-script
+grep -Fq "$pkg/CtfTools/IDA9.5" "$pkg/.idapro/ida-config.json"
 echo 'PASS: portable resources, script transactions and PATH handling'

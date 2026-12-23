@@ -3,6 +3,7 @@ module;
 #include <filesystem>
 #include <iostream>
 #include <map>
+#include <sstream>
 #include <string>
 #include <unistd.h>
 #include <vector>
@@ -342,8 +343,151 @@ fs::path prepare(const System &s, const fs::path &root, const Resource &r) {
         throw runtime_error("配置资源缺失：" + r.id);
     return dest;
 }
+bool textual_config(const std::string &data) {
+    const size_t limit = std::min<size_t>(data.size(), 8192);
+    for (size_t i = 0; i < limit; ++i) {
+        auto c = static_cast<unsigned char>(data[i]);
+        if (c == 0 || c == 127 || (c < 0x20 && c != '\n' && c != '\r' && c != '\t'))
+            return false;
+    }
+    return true;
+}
+std::string ansi_config(std::string_view code, const std::string &text) {
+    return "\033[" + std::string(code) + "m" + text + "\033[0m";
+}
+std::string colored_config_line(std::string_view line) {
+    if (line.empty())
+        return {};
+    auto first = line.find_first_not_of(" \t");
+    if (first == std::string_view::npos)
+        return std::string(line);
+    auto body = line.substr(first);
+    if (body.starts_with("#") || body.starts_with(";") || body.starts_with("//") ||
+        body.starts_with("--"))
+        return ansi_config("38;5;245", std::string(line));
+    auto close = body.find(']');
+    if (body.starts_with("[") && close != std::string_view::npos &&
+        body.substr(close + 1).find_first_not_of(" \t") == std::string_view::npos)
+        return ansi_config("1;38;2;224;175;104", std::string(line));
+    auto eq = body.find('=');
+    if (eq != std::string_view::npos && eq > 0) {
+        auto key = body.substr(0, eq);
+        auto end = key.size();
+        while (end > 0 && (key[end - 1] == ' ' || key[end - 1] == '\t'))
+            --end;
+        auto trimmed = key.substr(0, end);
+        if (!trimmed.empty() && trimmed.find_first_of(" \t") == std::string_view::npos) {
+            std::string out(line.substr(0, first));
+            out += ansi_config("38;2;103;221;173", std::string(trimmed));
+            out += std::string(key.substr(end));
+            out += ansi_config("38;5;244", "=");
+            out += ansi_config("38;2;230;200;120", std::string(body.substr(eq + 1)));
+            return out;
+        }
+    }
+    return std::string(line);
+}
 } // namespace sl
 export namespace sl {
+std::string preview_config(const System &s, const std::string &id, bool colored = false) {
+    const auto &r = resource(id, false);
+    auto target = r.target(s);
+    Temp stage(fs::temp_directory_path());
+    prepare(s, stage.path, r);
+    std::vector<fs::path> files;
+    for (const auto &entry : fs::recursive_directory_iterator(stage.path))
+        if (entry.is_regular_file())
+            files.push_back(entry.path());
+    std::ranges::sort(files);
+    if (files.empty())
+        throw runtime_error("配置资源为空：" + id);
+    auto tint = [&](std::string_view code, const std::string &text) {
+        return colored ? ansi_config(code, text) : text;
+    };
+    const std::string accent = "1;38;2;84;210;248";
+    const std::string green = "38;2;103;221;173";
+    const std::string muted = "38;5;245";
+    const std::string warn = "38;2;224;175;104";
+    std::string out = tint(accent, "个人配置：") + tint("1", r.name + " [" + r.id + "]") + "\n";
+    out += tint(accent, "目标：") + tint(green, target.string()) + "\n";
+    out += tint(accent, "说明：") + r.description + "\n";
+    out += tint(accent, "依赖：");
+    if (r.deps.empty()) {
+        out += "无";
+    } else {
+        for (size_t i = 0; i < r.deps.size(); ++i) {
+            if (i)
+                out += ' ';
+            out += tint(green, r.deps[i]);
+        }
+    }
+    out += "\n";
+    const std::string exported = fs::path(r.exported()).generic_string();
+    std::vector<fs::path> destinations;
+    destinations.reserve(files.size());
+    for (const auto &file : files) {
+        auto rel = file.lexically_relative(stage.path).generic_string();
+        std::string suffix;
+        if (rel != exported) {
+            if (rel.starts_with(exported + "/"))
+                suffix = rel.substr(exported.size() + 1);
+            else
+                suffix = rel;
+        }
+        destinations.push_back(suffix.empty() ? target : target / suffix);
+    }
+    if (files.size() > 1) {
+        out += tint(accent, "文件 (" + std::to_string(files.size()) + ")：") + "\n";
+        for (const auto &dest : destinations)
+            out += tint(green, "  " + dest.string()) + "\n";
+    }
+    constexpr size_t per_file_lines = 240;
+    constexpr size_t total_limit = 2400;
+    size_t total_lines = 0;
+    bool total_cut = false;
+    for (size_t i = 0; i < files.size(); ++i) {
+        out += '\n';
+        if (colored)
+            out += ansi_config("38;2;84;210;248", "── ") +
+                   ansi_config("1;38;2;103;221;173", destinations[i].string()) +
+                   ansi_config("38;2;84;210;248", " ──");
+        else
+            out += "── " + destinations[i].string() + " ──";
+        out += '\n';
+        auto data = read_file(files[i]);
+        if (!textual_config(data)) {
+            out += tint(warn, "[二进制文件 · " + std::to_string(data.size()) + " 字节]") + "\n";
+            continue;
+        }
+        if (total_cut) {
+            out += tint(muted, "… 已达到预览行数上限，省略内容 …") + "\n";
+            continue;
+        }
+        std::istringstream in(data);
+        std::string line;
+        size_t shown = 0, lines = 0;
+        while (std::getline(in, line)) {
+            ++lines;
+            if (shown < per_file_lines && total_lines < total_limit) {
+                out += colored ? colored_config_line(line) : line;
+                out += '\n';
+                ++shown;
+                ++total_lines;
+            }
+        }
+        if (lines == 0) {
+            out += tint(muted, "（空文件）") + "\n";
+            continue;
+        }
+        if (shown < lines) {
+            out += tint(muted, "… 内容已截断（显示 " + std::to_string(shown) + " / " +
+                                   std::to_string(lines) + " 行）") + "\n";
+        }
+        if (total_lines >= total_limit)
+            total_cut = true;
+    }
+    return out;
+}
 void download(const System &s, Strings ids, fs::path out, bool dry, bool scripts) {
     if (ids.empty())
         for (auto &r : resources_list())
