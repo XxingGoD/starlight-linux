@@ -1,0 +1,25 @@
+{
+  "logo": { "padding": { "right": 2 } },
+  "display": {
+    "separator": "  ",
+    "color": { "keys": "cyan", "title": "blue" }
+  },
+  "modules": [
+    { "type": "os",       "key": "OS" },
+    { "type": "kernel",   "key": " ├ KER" },
+    { "type": "packages", "key": " ├ PAK" },
+    { "type": "uptime",   "key": " └ UP" },
+    "break",
+    { "type": "shell",    "key": "Shell" },
+    { "type": "wm",       "key": " ├ WM" },
+    { "type": "de",       "key": " ├ DES" },
+    { "type": "terminal", "key": " └ TER" },
+    "break",
+    { "type": "host",     "key": "PC" },
+    { "type": "cpu",      "key": " ├ CPU" },
+    { "type": "memory",   "key": " ├ MEM" },
+    { "type": "gpu",      "key": " ├ GPU" },
+    { "type": "display",  "key": " ├ MON" },
+    { "type": "disk",     "key": " └ DIS", "folders": "/" }
+  ]
+}

@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+set -euo pipefail
+usage() {
+    printf '%s\n' '用法：video2gif [-w 最大宽度] [-r 帧率] [-o 输出.gif] [--] 视频' \
+        '默认宽度上限 640 像素（1–4096），帧率 12（1–60）。' \
+        '在原文件旁生成同名循环 GIF，不放大，不覆盖已有文件。'
+}
+width=640
+fps=12
+dst=
+while (($#)); do
+    case $1 in
+        -h|--help) usage; exit 0 ;;
+        -w|-r|-o)
+            [[ -n ${2:-} ]] || { usage >&2; exit 2; }
+            case $1 in -w) width=$2 ;; -r) fps=$2 ;; -o) dst=$2 ;; esac
+            shift 2 ;;
+        --) shift; break ;;
+        -*) usage >&2; exit 2 ;;
+        *) break ;;
+    esac
+done
+if ! [[ $# == 1 && $width =~ ^[1-9][0-9]{0,3}$ && $fps =~ ^[1-9][0-9]?$ ]] ||
+    ((width > 4096 || fps > 60)); then
+    usage >&2
+    exit 2
+fi
+command -v ffmpeg >/dev/null || { echo 'video2gif: 缺少 ffmpeg' >&2; exit 127; }
+src=$1
+[[ -f $src && -r $src ]] || { printf '无法读取：%q\n' "$src" >&2; exit 1; }
+[[ $src == /* ]] || src=./$src
+if [[ -z $dst ]]; then
+    base=${src##*/}
+    stem=${base%.*}
+    dst=${src%/*}/${stem:-$base}.gif
+elif [[ $dst != /* ]]; then
+    dst=./$dst
+fi
+[[ ! -e $dst && ! -L $dst ]] || { printf '拒绝覆盖：%q\n' "$dst" >&2; exit 1; }
+tmp=$(mktemp -d -- "${dst%/*}/.video2gif.XXXXXXXX")
+trap 'rm -f -- "$tmp/clip.gif"; rmdir -- "$tmp"' EXIT
+# 逐帧配色，避免为生成全局调色板而缓存整段视频。
+ffmpeg -nostdin -hide_banner -loglevel error -n -protocol_whitelist file -i "$src" \
+    -map 0:V:0 -an -vf "fps=$fps:round=up,scale='min($width,iw)':-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=single[p];[b][p]paletteuse=new=1" \
+    -loop 0 -abort_on empty_output "$tmp/clip.gif"
+ln -T -- "$tmp/clip.gif" "$dst"
+printf '%s\n' "$dst"

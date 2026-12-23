@@ -1,15 +1,31 @@
 # Keep non-interactive jobs quiet; leave scripts' commands untouched.
-fish_add_path -g ~/.local/bin ~/.cargo/bin ~/go/bin ~/.dotnet/tools
+if set -q XDG_BIN_HOME; and string match -q '/*' -- "$XDG_BIN_HOME"
+    fish_add_path --path --move "$XDG_BIN_HOME"
+else
+    fish_add_path --path --move ~/.local/bin
+end
+fish_add_path --path --append ~/.cargo/bin ~/go/bin ~/.dotnet/tools
 if set -q PNPM_HOME
-    fish_add_path -g "$PNPM_HOME"
+    fish_add_path --path --append "$PNPM_HOME"
+end
+set -l pwn_conf "$XDG_CONFIG_HOME"
+test -n "$pwn_conf"; or set pwn_conf ~/.config
+if test -r "$pwn_conf/pwn/env.fish"
+    source "$pwn_conf/pwn/env.fish"
 end
 status is-interactive; or return
 set -g fish_greeting ''
 set -g fish_key_bindings fish_vi_key_bindings
 
 if type -q starship
-    if not set -q STARSHIP_CONFIG; and test -n "$XDG_CONFIG_HOME"
-        set -gx STARSHIP_CONFIG "$XDG_CONFIG_HOME/starship.toml"
+    if not set -q STARSHIP_CONFIG
+        set -l dir "$XDG_CONFIG_HOME"
+        test -n "$dir"; or set dir ~/.config
+        if test -r "$dir/starship.toml"
+            set -gx STARSHIP_CONFIG "$dir/starship.toml"
+        else if test -r "$dir/starship-lite.toml"
+            set -gx STARSHIP_CONFIG "$dir/starship-lite.toml"
+        end
     end
     starship init fish | source
 end
@@ -48,7 +64,7 @@ if type -q fastfetch
     abbr --add fa fastfetch
 end
 if type -q yay
-    alias 安装 'yay -S'
+    functions -q 安装; or alias 安装 'yay -S'
     alias 卸载 'yay -Rns'
 end
 if type -q less

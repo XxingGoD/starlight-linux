@@ -1,0 +1,31 @@
+# One line, no network checks, runtime probes or working-tree scan.
+format = '$directory$git_branch$jobs$cmd_duration$character'
+add_newline = false
+scan_timeout = 10
+command_timeout = 500
+
+[directory]
+style = 'bold blue'
+home_symbol = '⌂'
+truncation_length = 3
+truncation_symbol = '…/'
+read_only = ' ◈'
+
+[git_branch]
+symbol = '△ '
+style = 'bright-blue'
+truncation_length = 20
+truncation_symbol = '…'
+
+[jobs]
+symbol = '▶'
+style = 'cyan'
+
+[cmd_duration]
+min_time = 2000
+format = '[◄ $duration ](dimmed white)'
+
+[character]
+success_symbol = '[◎](bold bright-yellow)'
+error_symbol = '[○](bold red)'
+vimcmd_symbol = '[■](green)'

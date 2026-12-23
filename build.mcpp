@@ -1,0 +1,18 @@
+import mcpp;
+import std;
+
+int main() {
+    mcpp::rerun_if_changed("tools/embed.py");
+    mcpp::rerun_if_changed("assets/banner.ansi");
+    mcpp::rerun_if_changed_glob("internal/packages/*.toml");
+    mcpp::rerun_if_changed_glob("internal/presets/**/*.zip");
+    mcpp::rerun_if_changed_glob("internal/presets/assets/**/*");
+    mcpp::rerun_if_changed("internal/presets/assets/.bashrc");
+    mcpp::rerun_if_changed("internal/presets/assets/.zshrc");
+    mcpp::rerun_if_changed("internal/presets/assets/.vimrc");
+    mcpp::rerun_if_changed("internal/presets/assets/.gdbinit");
+    mcpp::rerun_if_changed("internal/presets/standard.list");
+    if (std::system("python3 tools/embed.py") != 0)
+        return 1;
+    mcpp::generated("generated/assets.cpp");
+}

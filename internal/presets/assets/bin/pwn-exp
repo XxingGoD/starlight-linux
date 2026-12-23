@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+set -euo pipefail
+usage() {
+    printf '%s\n' '用法：pwn-exp [--force] [--output 文件] [目录]' \
+        '把 pwntools 利用脚本模板复制到目标目录的 exp.py（默认当前目录）。' \
+        '自动识别当前目录的 ELF 与 libc；可用 BIN、LIBC、HOST、PORT 环境变量覆盖。'
+}
+force=false
+output=
+while (($#)); do
+    case $1 in
+        -h|--help) usage; exit 0 ;;
+        -f|--force) force=true; shift ;;
+        -o|--output)
+            [[ $# -ge 2 && -n $2 ]] || { usage >&2; exit 2; }
+            output=$2
+            shift 2 ;;
+        --) shift; break ;;
+        -*) usage >&2; exit 2 ;;
+        *) break ;;
+    esac
+done
+(($# <= 1)) || { usage >&2; exit 2; }
+if [[ -n $output ]]; then
+    (($# == 0)) || { usage >&2; exit 2; }
+    dest=$output
+else
+    dir=${1:-.}
+    [[ -d $dir ]] || { printf 'pwn-exp: 目录不存在：%q\n' "$dir" >&2; exit 2; }
+    dest=$dir/exp.py
+fi
+conf=${XDG_CONFIG_HOME:-$HOME/.config}
+template=${STARLIGHT_PWN_TEMPLATE:-$conf/pwn/exp.py}
+if [[ ! -r $template ]]; then
+    printf 'pwn-exp: 未找到模板：%q（先运行 starlight config pwn）\n' "$template" >&2
+    exit 1
+fi
+if [[ -d $dest ]]; then
+    printf 'pwn-exp: 目标是目录：%q\n' "$dest" >&2
+    exit 2
+fi
+if [[ (-e $dest || -L $dest) && $force == false ]]; then
+    printf 'pwn-exp: 目标已存在：%q（使用 --force 覆盖）\n' "$dest" >&2
+    exit 1
+fi
+dir=$(dirname -- "$dest")
+[[ -d $dir ]] || { printf 'pwn-exp: 目录不存在：%q\n' "$dir" >&2; exit 2; }
+tmp=$(mktemp "$dir/.pwn-exp.XXXXXX")
+trap 'rm -f -- "$tmp"' EXIT
+cp -- "$template" "$tmp"
+chmod 0755 "$tmp"
+mv -f -- "$tmp" "$dest"
+trap - EXIT
+printf '已生成 %q\n' "$dest"
+printf '本地：python3 %q；调试：python3 %q GDB；远程：HOST=... PORT=... python3 %q REMOTE\n' \
+    "$dest" "$dest" "$dest"

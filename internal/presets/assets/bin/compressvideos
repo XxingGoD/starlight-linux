@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+set -euo pipefail
+usage() {
+    printf '%s\n' '用法：compressvideos [-q CRF] [-o 输出.mp4] [--] 视频…' \
+        '逐个转为 H.264 + AAC，默认在原文件旁生成 文件名.compressed.mp4。' \
+        'CRF 为 0–51，默认 25，越小质量越高。-o 仅用于单个输入。不覆盖已有文件。'
+}
+crf=25
+output=
+while (($#)); do
+    case $1 in
+        -h|--help) usage; exit 0 ;;
+        -q|-o)
+            [[ -n ${2:-} ]] || { usage >&2; exit 2; }
+            if [[ $1 == -q ]]; then crf=$2; else output=$2; fi
+            shift 2 ;;
+        --) shift; break ;;
+        -*) usage >&2; exit 2 ;;
+        *) break ;;
+    esac
+done
+[[ $# -gt 0 && ( -z $output || $# == 1 ) && $crf =~ ^([0-9]|[1-4][0-9]|5[01])$ ]] || { usage >&2; exit 2; }
+command -v ffmpeg >/dev/null || { echo 'compressvideos: 缺少 ffmpeg' >&2; exit 127; }
+
+convert_one() (
+    local src=$1 dst=$output base stem tmp
+    [[ -f $src && -r $src ]] || { printf '无法读取：%q\n' "$src" >&2; exit 1; }
+    [[ $src == /* ]] || src=./$src
+    if [[ -z $dst ]]; then
+        base=${src##*/}
+        stem=${base%.*}
+        dst=${src%/*}/${stem:-$base}.compressed.mp4
+    elif [[ $dst != /* ]]; then
+        dst=./$dst
+    fi
+    [[ ! -e $dst && ! -L $dst ]] || { printf '拒绝覆盖：%q\n' "$dst" >&2; exit 1; }
+    tmp=$(mktemp -d -- "${dst%/*}/.compressvideos.XXXXXXXX") || exit 1
+    trap 'rm -f -- "$tmp/video.mp4"; rmdir -- "$tmp"' EXIT
+    ffmpeg -nostdin -hide_banner -loglevel error -n -protocol_whitelist file -i "$src" \
+        -map 0:V:0 -map '0:a?' -vf 'pad=ceil(iw/2)*2:ceil(ih/2)*2' \
+        -c:v libx264 -pix_fmt yuv420p -crf "$crf" -c:a aac -b:a 128k \
+        -movflags +faststart -abort_on empty_output "$tmp/video.mp4" || exit 1
+    # 仅在编码成功后发布；即使并发生成同名文件也不覆盖。
+    ln -T -- "$tmp/video.mp4" "$dst" || exit 1
+    printf '%s\n' "$dst"
+)
+status=0
+for src do
+    convert_one "$src" || status=1
+done
+exit "$status"
