@@ -71,7 +71,7 @@ PlanInput profile(const std::string &id) {
 }
 int start(int argc, char **argv) {
     CLI::App cli{"Starlight Linux · 终端环境安装器，默认进入交互向导", "starlight"};
-    cli.set_version_flag("-v,--version", "starlight 0.5.9");
+    cli.set_version_flag("-v,--version", "starlight 0.5.6");
     cli.set_help_flag("-h,--help", "查看帮助");
     bool plain = false, yes = false, dry = false, full = false, one = false;
     bool listResources = false, viewConfig = false, exportScripts = false, withDeps = false,

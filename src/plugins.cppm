@@ -37,7 +37,7 @@ deps = []
 # 可给包名或命令字段加架构前缀，例如 arm64_ubuntu、amd64_binary。
 )";
 
-constexpr std::string_view spec = R"(starlight-linux 0.5.9 读取 starlight-packages 的 spec = 1 原生软件描述，starlight-dotfiles 使用同版内嵌资源或无版本 apply 清单，其他版本须显式迁移。
+constexpr std::string_view spec = R"(starlight-linux 0.5.6 读取 starlight-packages 的 spec = 1 原生软件描述，starlight-dotfiles 使用同版内嵌资源或无版本 apply 清单，其他版本须显式迁移。
 
 插件：每个普通软件一个 UTF-8 TOML 普通文件（最多 64 KiB），plugin new <id> 在当前目录生成模板。
 必填：整数 spec = 1、id、name、description、HTTPS 项目地址 homepage。其他规范版本、未知字段和控制字符均拒绝。

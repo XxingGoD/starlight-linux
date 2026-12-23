@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Install only the CLI, or fetch one standalone archive without deploying it.
 set -euo pipefail
-version=v0.5.5
+version=v0.5.6
 repo=https://github.com/XxingGoD/starlight-linux
-source_digest=210c3433f9c59b926c7c93eb00954bf4b8dedf54499ec5603ac318a6bc0f3857
+source_digest=023443c83db5719b7239f3ee62c90457abffefdb1913dc315389ac4dcdb8d626
 local_dir=
 archive=
 while (($#)); do
@@ -27,15 +27,14 @@ else
   case $(uname -sm) in
     'Linux x86_64')
       asset=starlight-linux-amd64
-      digest=7395d71e0f560be57ba2508513631c62311d7149b6a38113b3b8d3b140275c56
-      local_digest=690452b70faba295eefdaca46357eecdff05074ecf171edd33fc049a19840744 ;;
+      digest=d6a7a0b885aa83fd8210f4f8c82b1ec1de4b5f9c0696d4a8216770d43ffa5825
+      local_digest=d6a7a0b885aa83fd8210f4f8c82b1ec1de4b5f9c0696d4a8216770d43ffa5825 ;;
     'Linux aarch64'|'Linux arm64')
       asset=starlight-linux-arm64
-      digest=3fac07b27e062aa779ebbbcf7db4a064cf6d280006d8d30c0ebd447dff101efb
-      local_digest=305f4cd0b2a40a08e0e25b9b8d50829c1a6ad92fdfc8308a7464f9bd7c360138 ;;
+      digest=1370362e852336505226e9de3e26bfecc6003dbfe275a1583ec6ddf2d5697f28
+      local_digest=1370362e852336505226e9de3e26bfecc6003dbfe275a1583ec6ddf2d5697f28 ;;
     *) echo '需要 Linux x86_64 或 ARM64。' >&2; exit 1 ;;
   esac
-  # dist/ is v0.5.9. Keep the published download and source pins until release.
   if [[ -n $local_dir ]]; then digest=$local_digest; fi
   dir=${XDG_BIN_HOME:-$HOME/.local/bin}
   [[ $dir == /* ]] || { echo 'XDG_BIN_HOME 必须是绝对路径。' >&2; exit 1; }
