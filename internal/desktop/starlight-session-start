@@ -1,0 +1,30 @@
+#!/bin/sh
+# 仅在合成器会话启动时运行，不启用、重启或替换用户的服务。
+set -eu
+
+case "$1" in
+    dms|fcitx5|awww-daemon) ;;
+    *) exit 2 ;;
+esac
+
+# systemd 可能已经排队启动服务，此时 IPC 尚不可用。
+if command -v systemctl >/dev/null 2>&1; then
+    case "$(systemctl --user show "$1.service" --property=ActiveState --value 2>/dev/null)" in
+        activating|active|reloading) exit 0 ;;
+    esac
+fi
+
+case "$1" in
+    dms)
+        dms ipc call lock isLocked >/dev/null 2>&1 || exec dms run
+        ;;
+    fcitx5)
+        # An ordinary status query can activate Fcitx through D-Bus with the
+        # *previous* display environment. Start it here with this Wayland socket.
+        if fcitx5-remote --check >/dev/null 2>&1; then exit 0; fi
+        exec fcitx5 -d
+        ;;
+    awww-daemon)
+        awww query >/dev/null 2>&1 || exec awww-daemon
+        ;;
+esac

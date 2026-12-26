@@ -21,6 +21,7 @@ module;
 #include <vector>
 export module starlight.lifecycle;
 import starlight.core;
+import starlight.locale;
 import starlight.packages;
 import nlohmann.json;
 
@@ -31,7 +32,39 @@ bool ordinary(const Item &i) {
     return i.category != "security" && !i.category.starts_with("security/");
 }
 
-std::string show(const std::string &version) { return version.empty() ? "版本未知" : version; }
+// Actions, version sentinels and origins are persisted in their original form.
+// Translate them only at the display boundary, never during receipt comparison.
+std::string_view show(std::string_view value) {
+    if (value.empty())
+        return tr("版本未知", "Unknown version");
+    if (value == "未安装")
+        return tr("未安装", "Not installed");
+    if (value == "已移除")
+        return tr("已移除", "Removed");
+    if (value == "安装")
+        return tr("安装", "Install");
+    if (value == "更新")
+        return tr("更新", "Update");
+    if (value == "移除")
+        return tr("移除", "Remove");
+    return value;
+}
+
+struct Source {
+    std::string_view text;
+    friend std::ostream &operator<<(std::ostream &out, Source source) {
+        auto value = source.text;
+        if (value == "内置")
+            return out << tr("内置", "Built-in");
+        if (value.starts_with("本地插件"))
+            return out << tr("本地插件", "Local plugin") << value.substr(std::string_view("本地插件").size());
+        if (value.starts_with("索引:"))
+            return out << tr("索引:", "Index:") << value.substr(std::string_view("索引:").size());
+        if (value.starts_with("已有命令链接 "))
+            return out << tr("已有命令链接 ", "Link to existing command ") << value.substr(std::string_view("已有命令链接 ").size());
+        return out << value;
+    }
+};
 
 // A query error is not proof that a package wasn't present before installation.
 struct Package {
@@ -72,6 +105,16 @@ std::string package_files(const System &s, const Item &i) {
     return capture({"pacman", "-Qlq", i.pkg});
 }
 
+bool unshadowed(const System &s, const Item &i, const fs::path &path) {
+    if (path.empty() || (!overlap(s.home, path) && !overlap(s.bin, path)))
+        return true;
+    std::istringstream files(package_files(s, i));
+    for (std::string file; getline(files, file);)
+        if (file == path.native())
+            return true;
+    return false;
+}
+
 std::string package_location(const System &s, const Item &i) {
     std::istringstream lines(package_files(s, i));
     for (std::string file; getline(lines, file);) {
@@ -85,9 +128,9 @@ std::string package_location(const System &s, const Item &i) {
 // Consult the existing cache only. No network, index refresh, or executing arbitrary
 // PATH binaries to determine versions during a scan.
 using Versions = std::map<std::string, std::string>;
-Versions candidates(const System &s, const Strings &names) {
+Versions candidates(const System &s, const Strings &names, Versions *apt_installed = nullptr) {
     Versions result;
-    if (names.empty() || s.manager == "仅配置")
+    if (names.empty())
         return result;
     Strings args{"/usr/bin/env", "LC_ALL=C"};
     if (s.manager == "apt")
@@ -95,8 +138,10 @@ Versions candidates(const System &s, const Strings &names) {
     else if (s.manager == "dnf")
         args.insert(args.end(), {"dnf", "-q", "--cacheonly", "repoquery", "--upgrades", "--latest-limit=1",
                                  "--queryformat", "%{name} %{epoch}:%{version}-%{release}"});
-    else
+    else if (s.manager == "pacman")
         args.insert(args.end(), {"pacman", "-Qu"});
+    else
+        return result;
     args.insert(args.end(), names.begin(), names.end());
     std::string output;
     run(args, true, &output); // Some tools return nonzero for a single missing name.
@@ -108,8 +153,12 @@ Versions candidates(const System &s, const Strings &names) {
         if (s.manager == "apt") {
             if (!line.empty() && line.front() != ' ' && line.ends_with(':'))
                 name = line.substr(0, line.find(':'));
-            else if (row >> current >> version && current == "Candidate:" && version != "(none)")
-                result[name] = version;
+            else if (row >> current >> version) {
+                if (current == "Candidate:" && version != "(none)")
+                    result[name] = version;
+                else if (apt_installed && current == "Installed:")
+                    (*apt_installed)[name] = version;
+            }
         } else if (s.manager == "pacman") {
             if (row >> name >> current >> arrow >> version && arrow == "->")
                 result[name] = version;
@@ -119,7 +168,12 @@ Versions candidates(const System &s, const Strings &names) {
     return result;
 }
 
-std::string pin(const Item &i) {
+bool native_update(const System &s, const std::string &current, const std::string &target) {
+    return !current.empty() && current != "(none)" && current != target &&
+           (s.manager != "apt" || !run({"dpkg", "--compare-versions", current, "lt", target}, true));
+}
+
+export std::string pin(const Item &i) {
     if (!i.npm.empty())
         return i.npm.substr(i.npm.rfind('@') + 1);
     constexpr std::string_view marker = "/releases/download/";
@@ -127,7 +181,7 @@ std::string pin(const Item &i) {
     if (start == i.url.npos || i.digest.empty())
         return {};
     start += marker.size();
-    if (i.url[start] == 'v')
+    if (start < i.url.size() && i.url[start] == 'v')
         ++start;
     return i.url.substr(start, i.url.find('/', start) - start);
 }
@@ -207,12 +261,12 @@ void writable_journal(const System &s) {
     if (!exists_any(path))
         return;
     if (!fs::is_regular_file(fs::symlink_status(path)) || access(path.c_str(), W_OK))
-        throw runtime_error("软件历史不是可写的普通文件：" + path.string());
+        throw runtime_error(tr("软件历史不是可写的普通文件：", "Software history is not a writable regular file: ") + path.string());
     if (fs::file_size(path)) {
         std::ifstream in(path);
         in.seekg(-1, std::ios::end);
         if (in.get() != '\n')
-            throw runtime_error("软件历史末行不完整，拒绝追加：" + path.string());
+            throw runtime_error(tr("软件历史末行不完整，拒绝追加：", "Cannot append to an incomplete software history entry: ") + path.string());
     }
 }
 
@@ -224,14 +278,14 @@ void log(const System &s, std::string_view action, const std::string &id, const 
     std::tm utc{};
     char date[32];
     if (!gmtime_r(&now, &utc) || !std::strftime(date, sizeof date, "%FT%TZ", &utc))
-        throw runtime_error("无法生成软件操作时间");
+        throw runtime_error(tr("无法生成软件操作时间", "Cannot generate a timestamp for this software operation"));
     json event = {{"time", date}, {"action", action}, {"id", id}, {"before", before}, {"after", after},
                   {"error", error}, {"receipt", receipt ? receipt->encode() : json(nullptr)}};
     auto line = event.dump() + '\n';
     auto path = journal(s);
     int fd = open(path.c_str(), O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW | O_CLOEXEC, 0600);
     if (fd < 0)
-        throw runtime_error("无法打开软件历史：" + path.string());
+        throw runtime_error(tr("无法打开软件历史：", "Cannot open software history: ") + path.string());
     std::string_view remaining(line);
     while (!remaining.empty()) {
         auto n = write(fd, remaining.data(), remaining.size());
@@ -243,7 +297,7 @@ void log(const System &s, std::string_view action, const std::string &id, const 
     }
     bool failed = !remaining.empty() || fsync(fd);
     if (close(fd) || failed)
-        throw runtime_error("写入软件历史失败：" + path.string());
+        throw runtime_error(tr("写入软件历史失败：", "Failed to write software history: ") + path.string());
 }
 
 Records records(const System &s, bool print) {
@@ -252,10 +306,10 @@ Records records(const System &s, bool print) {
     size_t count = 0;
     if (exists_any(path)) {
         if (!fs::is_regular_file(fs::symlink_status(path)))
-            throw runtime_error("软件历史不是普通文件：" + path.string());
+            throw runtime_error(tr("软件历史不是普通文件：", "Software history is not a regular file: ") + path.string());
         std::ifstream in(path);
         if (!in)
-            throw runtime_error("无法读取软件历史：" + path.string());
+            throw runtime_error(tr("无法读取软件历史：", "Cannot read software history: ") + path.string());
         for (std::string line; getline(in, line);) {
             ++count;
             try {
@@ -263,10 +317,10 @@ Records records(const System &s, bool print) {
                 auto id = e.at("id").get<std::string>();
                 auto why = e.at("error").get<std::string>();
                 if (print) {
-                    std::cout << e.at("time").get<std::string>() << '\t' << e.at("action").get<std::string>()
+                    std::cout << e.at("time").get<std::string>() << '\t' << show(e.at("action").get<std::string>())
                               << '\t' << id << '\t' << show(e.at("before").get<std::string>()) << " → "
-                              << show(e.at("after").get<std::string>())
-                              << '\t' << (why.empty() ? "成功" : "失败：" + why) << '\n';
+                              << show(e.at("after").get<std::string>()) << '\t'
+                              << (why.empty() ? tr("成功", "Success") : tr("失败：", "Failed: ")) << why << '\n';
                 } else if (why.empty()) {
                     if (e.at("receipt").is_null())
                         result.erase(id);
@@ -274,14 +328,15 @@ Records records(const System &s, bool print) {
                         result[id] = Receipt::decode(e.at("receipt"));
                 }
             } catch (const json::exception &e) {
-                throw runtime_error("软件历史损坏：" + path.string() + ':' + std::to_string(count) + "：" + e.what());
+                throw runtime_error(tr("软件历史损坏：", "Corrupt software history: ") + path.string() + ':' +
+                                    std::to_string(count) + tr("：", ": ") + e.what());
             }
         }
         if (in.bad())
-            throw runtime_error("读取软件历史失败：" + path.string());
+            throw runtime_error(tr("读取软件历史失败：", "Failed to read software history: ") + path.string());
     }
     if (print && !count)
-        progress("暂无软件操作记录。");
+        progress(tr("暂无软件操作记录。", "No software operations recorded yet."));
     return result;
 }
 
@@ -332,7 +387,8 @@ Receipt installed_receipt(const System &s, const Item &i, const Before &before) 
         }
     }
     if (r.kind == "external")
-        progress("无法证明新增了系统包，仅记录安装结果，不接管：" + i.id);
+        progress(tr("无法证明新增了系统包，仅记录安装结果，不接管：",
+                    "Cannot verify that a new system package was installed. Recorded but not managed: ") + i.id);
     return r;
 }
 } // namespace sl::life
@@ -372,36 +428,50 @@ struct View {
 
     bool managed() const { return receipt && receipt->kind != "external" && conflict.empty() && present; }
     void print() const {
-        std::cout << item.id << '\t' << (!present ? "未安装" : next.empty() ? "已安装" : "可更新") << '\t'
-                  << (present ? show(version) : "—");
+        auto status = !present ? tr("未安装", "Not installed") : next.empty() ? tr("已安装", "Installed")
+                                                                           : tr("可更新", "Update available");
+        std::cout << item.id << '\t' << status << '\t' << (present ? show(version) : "—");
         if (!next.empty())
             std::cout << " → " << next;
-        std::cout << '\t' << owner << '\t' << item.origin << " · " << source << '\t' << location;
+        std::cout << '\t' << owner << '\t' << Source{item.origin} << " · " << Source{source} << '\t' << location;
         if (!conflict.empty())
-            std::cout << " · 冲突：" << conflict;
+            std::cout << tr(" · 冲突：", " · Conflict: ") << conflict;
         std::cout << '\n';
     }
 };
 
 std::string mismatch(const System &s, const Item &i, const Receipt &r, const std::string &native_version) {
     if (r.id != i.id || r.origin != i.origin || r.manager != s.manager || r.pkg != i.pkg || r.binary != i.binary)
-        return "定义来源、平台、包名或命令已变化";
+        return tr("定义来源、平台、包名或命令已变化", "Definition source, platform, package name or command changed");
     if (r.kind == "external")
-        return "没有新增安装的归属凭据";
+        return tr("没有新增安装的归属凭据", "No proof of ownership for a new installation");
     if (r.kind != "package" && r.kind != "alias" && !r.local())
-        return "安装记录类型无效";
+        return tr("安装记录类型无效", "Invalid installation record type");
     if (r.kind == "package" && (r.version.empty() || native_version != r.version))
-        return "系统包版本已在外部更改或无法核实";
+        return tr("系统包版本已在外部更改或无法核实", "System package version changed externally or cannot be verified");
     if (r.kind != "package" && !r.links.contains(i.binary))
-        return "缺少命令链接记录";
+        return tr("缺少命令链接记录", "Missing command link record");
     auto path = command(i);
     if ((!path.empty() && path != r.location) || stamp(path) != r.fingerprint)
-        return "命令已被修改、移除或遮蔽：" + r.location;
+        return tr("命令已被修改、移除或遮蔽：", "Command was modified, removed or shadowed: ") + r.location;
     auto expected = commands(i);
     for (const auto &[name, identity] : r.links)
         if (!std::ranges::contains(expected, name) || identity.empty() || link_id(s.bin / name) != identity)
-            return "链接已变化：" + name;
+            return tr("链接已变化：", "Link changed: ") + name;
     return {};
+}
+
+// Migration can trust a managed release only while the binary and its links
+// still match its receipt. Never invoke discovered commands to get a version.
+export Versions local_versions(const System &s, const std::vector<Item> &items) {
+    auto saved = records(s, false);
+    Versions versions;
+    for (const auto &i : items) {
+        auto it = saved.find(i.id);
+        if (it != saved.end() && it->second.local() && mismatch(s, i, it->second, {}).empty())
+            versions.emplace(i.id, it->second.version);
+    }
+    return versions;
 }
 
 View inspect(const System &s, const Item &i, const Receipt *r, const Versions &versions) {
@@ -409,27 +479,24 @@ View inspect(const System &s, const Item &i, const Receipt *r, const Versions &v
     auto path = command(i);
     v.location = path.empty() ? "—" : path.string();
     auto db = r && r->local() ? Package{} : package(s, i);
-    bool system = !db.version.empty();
-    if (system && !path.empty() && !r && (overlap(s.home, path) || overlap(s.bin, path))) {
-        auto files = package_files(s, i);
-        system = ('\n' + files + '\n').contains('\n' + path.string() + '\n');
-    }
+    bool system = !db.version.empty() && (r || unshadowed(s, i, path));
     v.present = i.installed || !path.empty() || system;
     v.source = system ? s.manager + " " + i.pkg : v.present ? "PATH" : i.hint;
-    v.owner = !v.present ? "无" : system ? "系统预装/系统包（未接管）" : "用户手动安装（未接管）";
+    v.owner = !v.present ? tr("无", "None") : system ? tr("系统预装/系统包（未接管）", "System package (unmanaged)")
+                                                    : tr("用户手动安装（未接管）", "Manual installation (unmanaged)");
     if (system) {
         v.version = db.version;
         if (path.empty())
             v.location = r ? r->location : package_location(s, i);
         auto it = versions.find(i.pkg);
-        if (it != versions.end() && it->second != db.version &&
-            (s.manager != "apt" || !run({"dpkg", "--compare-versions", db.version, "lt", it->second}, true)))
+        if (it != versions.end() && native_update(s, db.version, it->second))
             v.next = it->second;
     }
     if (r) {
         v.conflict = mismatch(s, i, *r, db.version);
         if (v.managed()) {
-            v.owner = r->kind == "alias" ? "Starlight（仅链接）" : "Starlight 管理";
+            v.owner = r->kind == "alias" ? tr("Starlight（仅链接）", "Starlight (link only)")
+                                         : tr("Starlight 管理", "Managed by Starlight");
             v.source = r->source;
             v.location = r->location;
             if (r->local()) {
@@ -445,9 +512,9 @@ View inspect(const System &s, const Item &i, const Receipt *r, const Versions &v
 }
 
 void dependencies(std::string_view title, const Strings &names) {
-    std::cout << "  " << title << "：";
+    std::cout << "  " << title << tr("：", ":");
     if (names.empty())
-        std::cout << "无";
+        std::cout << tr("无", " None");
     for (const auto &name : names)
         std::cout << ' ' << name;
     std::cout << '\n';
@@ -474,7 +541,7 @@ Strings transaction(const System &s, const Item &i, bool remove, const std::stri
         return args;
     }
     if (s.manager != "pacman")
-        throw runtime_error("当前平台不支持系统包事务");
+        throw runtime_error(tr("当前平台不支持系统包事务", "System package transactions are unsupported on this platform"));
     Strings args{"pacman", remove ? "-R" : "-S", "--noconfirm"};
     if (preview)
         args.insert(args.end(), {"--print", "--print-format", "%n %v"});
@@ -490,14 +557,16 @@ void preview_native(const System &s, const View &v, bool remove, bool print) {
     std::string text;
     int rc = run(args, true, &text);
     if (print)
-        std::cout << "  系统包事务预览：\n" << text << '\n';
+        std::cout << tr("  系统包事务预览：\n", "  System package transaction preview:\n") << text << '\n';
     if (s.manager == "dnf") {
         if ((rc && (rc != 1 || !text.contains("Transaction Summary"))) ||
             text.contains("Removing dependent packages:") || text.contains("Removing unused dependencies:") ||
             (!remove && text.contains("Removing:")))
-            throw runtime_error("dnf 无法确认安全事务或将连带移除其他软件");
+            throw runtime_error(tr("dnf 无法确认安全事务或将连带移除其他软件",
+                                   "dnf cannot verify a safe transaction or would remove other packages"));
     } else if (rc)
-        throw runtime_error(s.manager + " 事务预览失败，请检查依赖或软件源缓存");
+        throw runtime_error(s.manager + tr(" 事务预览失败，请检查依赖或软件源缓存",
+                                           " transaction preview failed. Check dependencies or repository cache"));
     if (s.manager == "apt") {
         std::istringstream lines(text);
         for (std::string line; getline(lines, line);) {
@@ -505,7 +574,7 @@ void preview_native(const System &s, const View &v, bool remove, bool print) {
                 continue;
             auto name = line.substr(5, line.find_first_of(" :", 5) - 5);
             if (!remove || name != v.item.pkg)
-                throw runtime_error("包管理器还将移除：" + name);
+                throw runtime_error(tr("包管理器还将移除：", "The package manager would also remove: ") + name);
         }
     }
 }
@@ -513,7 +582,7 @@ void preview_native(const System &s, const View &v, bool remove, bool print) {
 void move_link(const fs::path &from, const fs::path &to, bool exchange) {
     // RENAME_EXCHANGE for staged updates, RENAME_NOREPLACE for moves to trash.
     if (syscall(SYS_renameat2, AT_FDCWD, from.c_str(), AT_FDCWD, to.c_str(), exchange ? 2 : 1))
-        throw runtime_error("无法安全移动命令链接：" + from.string() + " → " + to.string());
+        throw runtime_error(tr("无法安全移动命令链接：", "Cannot safely move command link: ") + from.string() + " → " + to.string());
 }
 
 void change(const System &s, const View &v, bool remove) {
@@ -531,7 +600,7 @@ void change(const System &s, const View &v, bool remove) {
         if (!remove && s.manager == "pacman") {
             auto versions = candidates(s, {i.pkg});
             if (!versions.contains(i.pkg) || versions.at(i.pkg) != v.next)
-                throw runtime_error("pacman 更新目标已变化，请重新预览：" + i.pkg);
+                throw runtime_error(tr("pacman 更新目标已变化，请重新预览：", "pacman update target changed. Preview again: ") + i.pkg);
         }
         preview_native(s, v, remove, false);
     }
@@ -547,7 +616,7 @@ void change(const System &s, const View &v, bool remove) {
             for (auto &name : links) {
                 auto p = staged.bin / name;
                 if (!fs::is_symlink(fs::symlink_status(p)) || !fs::is_regular_file(p) || access(p.c_str(), X_OK))
-                    throw runtime_error("新版本缺少可执行入口：" + name);
+                    throw runtime_error(tr("新版本缺少可执行入口：", "New version lacks an executable entry point: ") + name);
             }
         }
     }
@@ -559,25 +628,25 @@ void change(const System &s, const View &v, bool remove) {
                 move_link(from, to, !remove);
                 ++moved;
                 if (link_id(to) != r.links.at(name))
-                    throw runtime_error("链接在确认后发生变化：" + from.string());
+                    throw runtime_error(tr("链接在确认后发生变化：", "Link changed after confirmation: ") + from.string());
             }
         }
         if (r.kind == "package") {
             admin(transaction(s, i, remove, v.next, false));
             auto db = package(s, i);
             if (remove ? !db.absent : db.version != v.next)
-                throw runtime_error("系统包事务结果与计划不符：" + i.pkg);
+                throw runtime_error(tr("系统包事务结果与计划不符：", "System package transaction did not match the plan: ") + i.pkg);
         }
         if (remove)
             log(s, action, i.id, v.version, "已移除", nullptr);
         else {
             if (r.local() && !installed(s, i))
-                throw runtime_error("新版本的命令不可用：" + i.id);
+                throw runtime_error(tr("新版本的命令不可用：", "New command is unavailable: ") + i.id);
             auto updated = snapshot(s, i, r.kind, v.next);
             for (auto &name : links) {
                 auto identity = link_id(s.bin / name);
                 if (identity.empty())
-                    throw runtime_error("更新后命令链接不可用：" + name);
+                    throw runtime_error(tr("更新后命令链接不可用：", "Command link unavailable after update: ") + name);
                 updated.links.emplace(name, identity);
             }
             log(s, action, i.id, v.version, v.next, &updated);
@@ -589,13 +658,14 @@ void change(const System &s, const View &v, bool remove) {
             try {
                 move_link(stage->path / name, s.bin / name, !remove);
             } catch (const runtime_error &error) {
-                throw runtime_error(std::string(e.what()) + "；回滚失败，已保留 " + stage->path.string() + "：" + error.what());
+                throw runtime_error(std::string(e.what()) + tr("；回滚失败，已保留 ", "; rollback failed, retained ") +
+                                    stage->path.string() + tr("：", ": ") + error.what());
             }
             stage->keep = false;
         }
         throw;
     }
-    progress(std::string(action) + "成功：" + i.id);
+    progress((remove ? tr("移除成功：", "Removed: ") : tr("更新成功：", "Updated: ")) + i.id);
 }
 
 void install_dependencies(const System &s, const std::vector<Step> &steps) {
@@ -616,6 +686,52 @@ void install_dependencies(const System &s, const std::vector<Step> &steps) {
 } // namespace sl::life
 
 export namespace sl {
+// Called on demand, not while populating the catalog. pacman and dnf already
+// return upgrades only; apt policy also supplies the installed version in bulk.
+Strings updatable_ids(const System &s, const std::vector<Item> &items) {
+    using namespace life;
+    auto saved = records(s, false);
+    Strings packages, result;
+    for (const auto &i : items) {
+        if (!i.installed || !ordinary(i))
+            continue;
+        auto it = saved.find(i.id);
+        if (it == saved.end() || it->second.kind == "package") {
+            if (!i.pkg.empty())
+                packages.push_back(i.pkg);
+        } else if (it->second.local()) {
+            const auto &r = it->second;
+            auto target = pin(i);
+            if (!r.version.empty() && !target.empty() && newer_pin(r.version, target) && mismatch(s, i, r, {}).empty())
+                result.push_back(i.id);
+        }
+    }
+    Versions current;
+    auto versions = candidates(s, packages, &current);
+    if (versions.empty())
+        return result;
+    for (const auto &i : items) {
+        if (!i.installed || !ordinary(i))
+            continue;
+        auto next = versions.find(i.pkg);
+        if (next == versions.end())
+            continue;
+        auto it = saved.find(i.id);
+        if (it != saved.end() && it->second.kind != "package")
+            continue;
+        if (s.manager == "apt") {
+            auto before = current.find(i.pkg);
+            if (before == current.end())
+                before = current.emplace(i.pkg, package(s, i).version).first;
+            if (!native_update(s, before->second, next->second))
+                continue;
+        }
+        if (it != saved.end() || unshadowed(s, i, command(i)))
+            result.push_back(i.id);
+    }
+    return result;
+}
+
 void lifecycle(const System &s, const std::vector<Item> &items, std::string_view action, const Strings &ids,
                bool dry, bool yes) {
     using namespace life;
@@ -634,8 +750,9 @@ void lifecycle(const System &s, const std::vector<Item> &items, std::string_view
             catalog.emplace(i.id, &i);
     Strings selected;
     auto dropped = [&](const Receipt &r) {
-        std::cout << r.id << "\t定义缺失或已禁用，保留安装记录，不自动处理\t" << show(r.version)
-                  << '\t' << r.origin << " · " << r.source << '\t' << r.location << '\n';
+        std::cout << r.id << tr("\t定义缺失或已禁用，保留安装记录，不自动处理\t",
+                                "\tDefinition missing or disabled. Installation record retained; no automatic action\t")
+                  << show(r.version) << '\t' << Source{r.origin} << " · " << Source{r.source} << '\t' << r.location << '\n';
     };
     if (ids.empty()) {
         for (const auto &[id, i] : catalog)
@@ -653,7 +770,7 @@ void lifecycle(const System &s, const std::vector<Item> &items, std::string_view
                     if (!mutate)
                         return;
                 }
-                throw runtime_error("未知或不受管理的普通软件：" + id);
+                throw runtime_error(tr("未知或不受管理的普通软件：", "Unknown or unmanaged application: ") + id);
             }
             if (!std::ranges::contains(selected, id))
                 selected.push_back(id);
@@ -684,29 +801,33 @@ void lifecycle(const System &s, const std::vector<Item> &items, std::string_view
         if (listing)
             continue;
         if (action == "info") {
-            std::cout << "  名称：" << i.name << " · " << i.category << "\n  说明：" << i.description
-                      << "\n  主页：" << i.homepage << "\n  定义来源：" << i.origin << "\n  安装来源：" << v.source
-                      << "\n  安装位置：" << v.location << "\n  管理归属：" << v.owner << '\n';
+            std::cout << tr("  名称：", "  Name: ") << i.name << " · " << i.category
+                      << tr("\n  说明：", "\n  Description: ") << i.description << tr("\n  主页：", "\n  Homepage: ") << i.homepage
+                      << tr("\n  定义来源：", "\n  Definition source: ") << Source{i.origin}
+                      << tr("\n  安装来源：", "\n  Installation source: ") << Source{v.source}
+                      << tr("\n  安装位置：", "\n  Location: ") << v.location << tr("\n  管理归属：", "\n  Ownership: ") << v.owner << '\n';
             if (r)
-                std::cout << "  安装记录：" << show(r->version) << " · " << r->source << " · " << r->location << '\n';
-            dependencies("依赖", i.deps);
+                std::cout << tr("  安装记录：", "  Installation record: ") << show(r->version) << " · "
+                          << Source{r->source} << " · " << r->location << '\n';
+            dependencies(tr("依赖", "Dependencies"), i.deps);
             return;
         }
         auto conflict = [&](const std::string &why) {
-            std::cout << "  冲突：" << why << '\n';
+            std::cout << tr("  冲突：", "  Conflict: ") << why << '\n';
             blocked = true;
         };
         if (!v.managed()) {
-            conflict("仅处理由 Starlight 管理且归属未变化的软件：" + id);
+            conflict(tr("仅处理由 Starlight 管理且归属未变化的软件：",
+                        "Only Starlight-managed software with unchanged ownership can be modified: ") + id);
             continue;
         }
         if (update && v.next.empty()) {
-            progress("没有可确认的更新：" + id);
+            progress(tr("没有可确认的更新：", "No verified update available: ") + id);
             continue;
         }
-        std::cout << "  " << (remove ? "移除" : "更新") << "目标：" << id << " · " << show(v.version) << " → "
-                  << (remove ? "已移除" : v.next) << '\n';
-        dependencies("安装时依赖（不自动移除）", r->deps);
+        std::cout << (remove ? tr("  移除目标：", "  Removal target: ") : tr("  更新目标：", "  Update target: "))
+                  << id << " · " << show(v.version) << " → " << (remove ? tr("已移除", "Removed") : v.next) << '\n';
+        dependencies(tr("安装时依赖（不自动移除）", "Original dependencies (not removed automatically)"), r->deps);
         if (remove) {
             Strings users;
             for (const auto &other : items)
@@ -715,47 +836,48 @@ void lifecycle(const System &s, const std::vector<Item> &items, std::string_view
             for (const auto &[name, other] : saved)
                 if (std::ranges::contains(other.deps, id) && !std::ranges::contains(users, name))
                     users.push_back(name);
-            dependencies("受影响的反向依赖", users);
+            dependencies(tr("受影响的反向依赖", "Affected reverse dependencies"), users);
             for (const auto &name : users)
                 if (!std::ranges::contains(selected, name))
-                    conflict(name + " 仍依赖 " + id);
+                    conflict(name + tr(" 仍依赖 ", " still depends on ") + id);
         } else {
-            dependencies("更新后依赖", i.deps);
+            dependencies(tr("更新后依赖", "Dependencies after update"), i.deps);
             for (const auto &name : r->deps)
                 if (!std::ranges::contains(i.deps, name))
-                    progress("不再依赖（保留）：" + name);
+                    progress(tr("不再依赖（保留）：", "No longer required (kept): ") + name);
             for (const auto &name : i.deps)
                 if (!std::ranges::contains(r->deps, name))
-                    progress("新增依赖：" + name);
+                    progress(tr("新增依赖：", "New dependency: ") + name);
             if (!i.deps.empty()) {
                 for (auto &step : plan(s, items, i.deps)) {
                     auto &dep = step.item;
                     if (!ordinary(dep)) {
-                        conflict("依赖不在普通软件范围内：" + dep.id);
+                        conflict(tr("依赖不在普通软件范围内：", "Dependency outside the application catalog: ") + dep.id);
                         continue;
                     }
                     if (dep.installed || std::ranges::any_of(prerequisites, [&](const Step &p) { return p.item.id == dep.id; }))
                         continue;
-                    progress("需安装依赖：" + dep.id + " · " + step.source);
+                    progress(tr("需安装依赖：", "Dependency to install: ") + dep.id + " · " + step.source);
                     if (!dep.binary.empty() && exists_any(s.bin / dep.binary))
-                        conflict("依赖命令已被占用：" + dep.binary);
+                        conflict(tr("依赖命令已被占用：", "Dependency command already in use: ") + dep.binary);
                     prerequisites.push_back(std::move(step));
                 }
             }
         }
         for (const auto &[name, _] : r->links) {
             auto path = s.bin / name;
-            std::cout << "  影响文件：" << path.string() << " → " << fs::read_symlink(path).string() << '\n';
+            std::cout << tr("  影响文件：", "  Affected file: ") << path.string() << " → " << fs::read_symlink(path).string() << '\n';
         }
         if (r->local())
-            progress("仅切换或移除上述命令链接，保留原版本数据和个人文件。");
+            progress(tr("仅切换或移除上述命令链接，保留原版本数据和个人文件。",
+                        "Only these command links will change or be removed. Previous versions and personal files are kept."));
         if (r->kind == "package") {
             if (remove) {
                 auto files = package_files(s, i);
                 if (files.empty())
-                    conflict("无法读取系统包文件清单");
+                    conflict(tr("无法读取系统包文件清单", "Cannot read the system package file list"));
                 else
-                    std::cout << "  系统包文件（保留用户配置）：\n" << files << '\n';
+                    std::cout << tr("  系统包文件（保留用户配置）：\n", "  System package files (user settings retained):\n") << files << '\n';
             }
             try {
                 preview_native(s, v, remove, true);
@@ -766,11 +888,12 @@ void lifecycle(const System &s, const std::vector<Item> &items, std::string_view
         changes.emplace(id, std::move(v));
     }
     if (!any)
-        progress(action == "installed" ? "暂无已安装的软件。" : "没有可确认的更新。");
+        progress(action == "installed" ? tr("暂无已安装的软件。", "No installed software found.")
+                                       : tr("没有可确认的更新。", "No verified updates available."));
     if (dry || !mutate)
         return;
     if (blocked)
-        throw runtime_error("存在冲突，未执行任何变更");
+        throw runtime_error(tr("存在冲突，未执行任何变更", "Conflicts found. No changes made"));
     if (changes.empty())
         return;
     // Install prerequisites first, uninstall consumers first. Include saved edges
@@ -781,7 +904,7 @@ void lifecycle(const System &s, const std::vector<Item> &items, std::string_view
         if (!changes.contains(id) || std::ranges::contains(ordered, id))
             return;
         if (!visiting.insert(id).second)
-            throw runtime_error("软件依赖成环：" + id);
+            throw runtime_error(tr("软件依赖成环：", "Dependency cycle: ") + id);
         auto &v = changes.at(id);
         for (auto &dep : v.item.deps)
             self(self, dep);
@@ -799,7 +922,8 @@ void lifecycle(const System &s, const std::vector<Item> &items, std::string_view
         return;
     Lock lock(s.state);
     if (stamp(journal(s)) != revision)
-        throw runtime_error("确认期间软件安装记录已变化，请重新预览");
+        throw runtime_error(tr("确认期间软件安装记录已变化，请重新预览",
+                               "Installation records changed during confirmation. Preview again"));
     writable_journal(s);
     install_dependencies(s, prerequisites);
     for (auto &id : ordered) {

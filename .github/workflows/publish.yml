@@ -1,0 +1,107 @@
+name: Formal release
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful Candidate run ID on this exact default-branch commit
+        type: string
+        required: true
+      tag:
+        description: Existing stable tag vMAJOR.MINOR.PATCH at this commit
+        type: string
+        required: true
+      scope:
+        description: 'Confirm: starlight-linux-amd64 starlight-linux-arm64 starlight-configs.tar.gz starlight-scripts.tar.gz install.sh SHA256SUMS'
+        type: string
+        required: true
+      changes:
+        description: Reviewed changes for users
+        type: string
+        required: true
+      rollback:
+        description: Previous known-good version and rollback procedure
+        type: string
+        required: true
+      graphical_vm:
+        description: 'Separate VM record: passed: <guest, date, session and evidence link>'
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: formal-release-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  review:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      RELEASE_TAG: ${{ inputs.tag }}
+      RUN_ID: ${{ inputs.run_id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Require a successful build and complete distro matrix on this revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ $RUN_ID =~ ^[1-9][0-9]*$ && $RELEASE_TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" | jq -e '
+            .path == ".github/workflows/ci.yml" and .conclusion == "success" and
+            .head_sha == env.GITHUB_SHA and .head_branch == env.GITHUB_REF_NAME and
+            .head_repository.full_name == env.GITHUB_REPOSITORY and
+            (.event == "push" or .event == "workflow_dispatch")'
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$RELEASE_TAG" --jq .sha)" = "$GITHUB_SHA"
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.run_id }}
+          name: candidate-${{ github.sha }}
+          path: reviewed/assets
+      - name: Validate exact scope, notes, rollback, VM record and installer
+        env:
+          ASSET_SCOPE: ${{ inputs.scope }}
+          CHANGE_NOTES: ${{ inputs.changes }}
+          ROLLBACK_PLAN: ${{ inputs.rollback }}
+          GRAPHICAL_VM: ${{ inputs.graphical_vm }}
+        run: |
+          python3 -B -m tools.review reviewed/assets --publish >reviewed/notes.md
+          cat reviewed/notes.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: approved-${{ github.run_id }}-${{ github.run_attempt }}
+          path: reviewed/
+          if-no-files-found: error
+
+  publish:
+    needs: review
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: approved-${{ github.run_id }}-${{ github.run_attempt }}
+          path: reviewed
+      - name: Upload the reviewed files to a draft before making it public
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          cd reviewed/assets
+          sha256sum -c SHA256SUMS
+          test "$(gh api "repos/$GH_REPO/commits/refs/tags/$RELEASE_TAG" --jq .sha)" = "$GITHUB_SHA"
+          gh release create "$RELEASE_TAG" --verify-tag --draft --title "$RELEASE_TAG" --notes-file ../notes.md \
+            starlight-linux-{amd64,arm64} starlight-{configs,scripts}.tar.gz install.sh SHA256SUMS
+          gh release edit "$RELEASE_TAG" --draft=false

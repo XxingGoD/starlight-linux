@@ -7,6 +7,7 @@ module;
 #include <unistd.h>
 export module starlight.clipboard;
 import starlight.core;
+import starlight.locale;
 
 namespace sl {
 // Pass the exact bytes on stdin, never in a process argument or a named file.
@@ -51,12 +52,12 @@ void terminal_copy(std::string_view data) {
 export namespace sl {
 std::string copy_text(std::string_view data) {
     if (data.empty())
-        return "请先拖选或按空格选行";
+        return tr("请先拖选或按空格选行", "Drag to select text or press Space to select a line first");
     if ((!env("WAYLAND_DISPLAY").empty() && clipboard_helper({"wl-copy", "--type", "text/plain;charset=utf-8"}, data)) ||
         (!env("DISPLAY").empty() && (clipboard_helper({"xclip", "-selection", "clipboard", "-in"}, data) ||
                                     clipboard_helper({"xsel", "--clipboard", "--input"}, data))))
-        return "已复制到剪贴板";
+        return tr("已复制到剪贴板", "Copied to clipboard");
     terminal_copy(data);
-    return "已发送 OSC 52 · 需终端允许复制";
+    return tr("已发送 OSC 52 · 需终端允许复制", "OSC 52 sent · Your terminal must allow copying");
 }
 } // namespace sl

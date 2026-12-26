@@ -1,0 +1,255 @@
+#!/usr/bin/env -S python3 -I
+"""Starlight 桌面动作。仅在用户触发快捷键时运行，不读取或执行 shell 配置。"""
+import errno
+import fcntl
+import json
+import os
+from pathlib import Path
+import secrets
+import select
+import shutil
+import signal
+import stat
+import subprocess as sp
+import sys
+import tempfile
+import time
+
+
+USAGE = """用法：sl-action help 快捷键文件
+      sl-action shot niri|hyprland region|window|screen
+      sl-action record menu|region|screen|stop
+      sl-action wallpaper choose|random awww|dms|theme
+      sl-action set-wallpaper awww|dms 图片绝对路径"""
+
+
+def notify(message):
+    print(message, file=sys.stderr)
+    if shutil.which("notify-send"):
+        sp.run(["notify-send", "--", "Starlight", message])
+
+
+def menu(title, items, message=None):
+    # 仅接受列表索引，不把可输入的文字当成命令或路径。
+    lines = "\n".join(item.replace("\n", " ").replace("\r", " ") for item in items)
+    args = ["fuzzel", "--dmenu", "--index", "--only-match", "--width=64", "--prompt", title + "  "]
+    if message:
+        args.extend(["--mesg", message])
+    result = sp.run(args, input=lines + "\n", stdout=sp.PIPE, text=True)
+    if result.returncode == 2 or (not result.returncode and not result.stdout):
+        sys.exit(0)
+    result.check_returncode()
+    index = int(result.stdout)
+    if not 0 <= index < len(items):
+        raise ValueError("菜单返回了无效选项")
+    return index
+
+
+def select_area(scope):
+    args = ["slurp", "-o", "-r", "-f", "%o"] if scope == "screen" else ["slurp"]
+    result = sp.run(args, text=True, stdout=sp.PIPE)
+    if result.returncode == 1:
+        sys.exit(0)
+    result.check_returncode()
+    if not result.stdout.strip():
+        sys.exit(0)
+    return result.stdout.strip()
+
+
+def screenshot(desktop, scope):
+    if desktop == "niri":
+        native = {"region": "screenshot", "window": "screenshot-window", "screen": "screenshot-screen"}
+        capture = ["niri", "msg", "action", native[scope], "--stdout"]
+        if scope != "region":
+            capture += ["--write-to-disk", "false"]
+    else:
+        capture = ["grim"]
+        if scope == "region":
+            capture += ["-g", select_area(scope)]
+        elif scope == "window":
+            window = json.loads(sp.check_output(["hyprctl", "-j", "activewindow"]))
+            if not window.get("at") or not window.get("size"):
+                raise ValueError("没有可截图的活动窗口")
+            x, y = window["at"]
+            w, h = window["size"]
+            capture += ["-g", f"{x},{y} {w}x{h}"]
+        capture += ["-"]
+
+    # 仅将确认后的标注结果发布到相册和剪贴板。原图使用匿名文件，取消不留空图。
+    with tempfile.TemporaryFile() as raw, tempfile.TemporaryFile() as edited:
+        sp.run(capture, stdout=raw, check=True)
+        if not raw.tell():
+            return
+        raw.seek(0)
+        sp.run(["satty", "--filename", "-", "--output-filename", "-", "--copy-command", "wl-copy",
+                "--actions-on-enter", "save-to-file,exit", "--actions-on-escape", "exit"],
+               stdin=raw, stdout=edited, check=True)
+        if not edited.tell():
+            return
+        edited.seek(0)
+        if edited.read(8) != b"\x89PNG\r\n\x1a\n":
+            raise ValueError("Satty 没有输出有效的 PNG 图片")
+        edited.seek(0)
+        folder = Path.home() / "Pictures" / "Screenshots"
+        folder.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=folder, prefix=time.strftime("%Y%m%d-%H%M%S-"),
+                                         suffix=".png", delete=False) as output:
+            shutil.copyfileobj(edited, output)
+        edited.seek(0)
+        if sp.run(["wl-copy", "--type", "image/png"], stdin=edited).returncode:
+            raise ValueError(f"截图已保存，但复制失败：{output.name}")
+        notify(f"截图已保存并复制：{output.name}")
+
+
+def recording_channel(stop):
+    # 0600 FIFO 只接收停止请求。即使重启后遗留同名管道，也没有可复用的 PID 信息。
+    runtime = Path(os.getenv("XDG_RUNTIME_DIR", ""))
+    info = runtime.lstat()
+    if (not runtime.is_absolute() or not stat.S_ISDIR(info.st_mode)
+            or info.st_uid != os.getuid() or info.st_mode & 0o077):
+        raise ValueError("录屏需要当前用户的私有 XDG_RUNTIME_DIR")
+    path = runtime / "starlight-record.stop"
+    if not stop:
+        try:
+            os.mkfifo(path, 0o600)
+        except FileExistsError:
+            pass
+    try:
+        fd = os.open(path, (os.O_WRONLY if stop else os.O_RDWR) | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError as exc:
+        if stop and exc.errno in (errno.ENOENT, errno.ENXIO):
+            raise ValueError("没有正在录制的 Starlight 任务") from exc
+        raise
+    info = os.fstat(fd)
+    if not stat.S_ISFIFO(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+        os.close(fd)
+        raise ValueError("录屏控制管道不是当前用户的私有管道")
+    return os.fdopen(fd, "wb" if stop else "rb", buffering=0)
+
+
+def record_software(channel, source, target, video):
+    # Nested Wayland and virtual machines may expose screencopy with shared
+    # memory only. Feed PPM straight to the encoder, never staging frame files.
+    cmd = ["ffmpeg", "-loglevel", "error", "-nostdin", "-n", "-f", "image2pipe",
+           "-use_wallclock_as_timestamps", "1", "-framerate", "60", "-c:v", "ppm", "-i", "pipe:0",
+           "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2", "-fps_mode", "vfr", "-pix_fmt", "yuv420p",
+           "-c:v", "libx264", "-preset", "ultrafast", "-threads", "2", video]
+    with sp.Popen(cmd, stdin=sp.PIPE) as encoder:
+        while encoder.poll() is None:
+            started = time.monotonic()
+            sp.run(["grim", "-t", "ppm", source, target, "-"], stdout=encoder.stdin,
+                   check=True, timeout=10)
+            wait = max(0, 1 / 12 - (time.monotonic() - started))
+            if select.select([channel], [], [], wait)[0] and channel.read(1) == b"S":
+                break
+        encoder.stdin.close()
+        if encoder.wait() or not video.is_file() or not video.stat().st_size:
+            raise ValueError(f"软件录屏失败，请检查 grim、FFmpeg 和输出位置：{video}")
+
+
+def record(scope):
+    if scope == "menu":
+        scope = ("region", "screen", "stop")[menu("录屏", ["框选单屏区域", "选择整个显示器", "停止并保存"])]
+    with recording_channel(scope == "stop") as channel:
+        try:
+            fcntl.flock(channel, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            if scope == "stop":
+                channel.write(b"S")
+                return
+            raise ValueError("录屏任务已存在，请先停止") from exc
+        if scope == "stop":
+            raise ValueError("没有正在录制的 Starlight 任务")
+        target = select_area(scope)
+        folder = Path.home() / "Videos" / (time.strftime("Starlight-%Y%m%d-%H%M%S-") + secrets.token_hex(4))
+        video = folder / "recording.mp4"
+        if menu("确认录屏", ["开始录制", "取消"], f"范围：{target}\n保存到：{video}"):
+            return
+        if channel.read(1):  # 选范围或确认期间已请求停止。
+            return
+        # 先独占新目录，绝不把已存在的文件交给会截断输出的编码器。
+        folder.mkdir(parents=True, mode=0o700)
+        recorder = "wl-screenrec" if shutil.which("wl-screenrec") else "wf-recorder"
+        source = "-o" if scope == "screen" else "-g"
+        if not any(Path("/dev/dri").glob("renderD*")) and shutil.which("grim") and shutil.which("ffmpeg"):
+            record_software(channel, source, target, video)
+            notify(f"录屏已保存：{video}")
+            return
+        with sp.Popen([recorder, source, target, "-f", video], stdin=sp.DEVNULL) as proc:
+            # 只有父进程持有子进程的 pidfd；不会根据外部 PID、进程名或旧状态发信号。
+            pidfd = os.pidfd_open(proc.pid)
+            try:
+                ready, _, _ = select.select([pidfd, channel], [], [])
+                if pidfd not in ready and channel.read(1) == b"S":
+                    try:
+                        signal.pidfd_send_signal(pidfd, signal.SIGINT)
+                    except ProcessLookupError:
+                        pass  # 录制在收到请求的同时结束。
+            finally:
+                os.close(pidfd)
+            if proc.wait() or not video.is_file() or not video.stat().st_size:
+                raise ValueError(f"录屏失败，请检查 {recorder} 和输出位置：{video}")
+    notify(f"录屏已保存：{video}")
+
+
+def set_wallpaper(backend, image):
+    if not image.is_absolute() or not image.is_file():
+        raise ValueError(f"需要可用的壁纸绝对路径：{image}")
+    if backend == "theme":
+        sp.run([Path(__file__).with_name("sl-theme"), image], check=True)
+    elif backend == "dms":
+        sp.run(["dms", "ipc", "call", "wallpaper", "set", image], check=True)
+    else:
+        def ready():
+            return sp.run(["awww", "query"], stdout=sp.DEVNULL, stderr=sp.DEVNULL).returncode == 0
+
+        if not ready():
+            daemon = sp.Popen(["awww-daemon"], stdin=sp.DEVNULL, stdout=sp.DEVNULL,
+                              stderr=sp.DEVNULL, start_new_session=True)
+            deadline = time.monotonic() + 3
+            while not ready():
+                if daemon.poll() is not None or time.monotonic() >= deadline:
+                    raise ValueError("awww-daemon 未就绪，请检查 Wayland 会话")
+                time.sleep(0.05)
+        sp.run(["awww", "img", image], check=True)
+
+
+def wallpaper(mode, backend):
+    folder = Path(os.getenv("STARLIGHT_WALLPAPERS", Path.home() / "Pictures" / "Wallpapers"))
+    if not folder.is_absolute() or not folder.is_dir():
+        raise ValueError(f"请设置有效的 STARLIGHT_WALLPAPERS 目录：{folder}")
+    images = [p for p in folder.iterdir() if p.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"} and p.is_file()]
+    if not images:
+        raise ValueError(f"没有可选壁纸：{folder}")
+    if mode == "random":
+        image = secrets.choice(images)
+    else:
+        images.sort()
+        image = images[menu("选择壁纸", [p.name for p in images])]
+    set_wallpaper(backend, image)
+
+
+def main(args):
+    os.umask(0o077)
+    match args:
+        case ["--help" | "-h"]:
+            print(USAGE)
+        case ["help", path]:
+            menu("快捷键 · Mod 为主修饰键", Path(path).read_text(encoding="utf-8").splitlines())
+        case ["shot", ("niri" | "hyprland") as desktop, ("region" | "window" | "screen") as scope]:
+            screenshot(desktop, scope)
+        case ["record", ("menu" | "region" | "screen" | "stop") as scope]:
+            record(scope)
+        case ["wallpaper", ("choose" | "random") as mode, ("awww" | "dms" | "theme") as backend]:
+            wallpaper(mode, backend)
+        case ["set-wallpaper", ("awww" | "dms") as backend, image]:
+            set_wallpaper(backend, Path(image))
+        case _:
+            sys.exit(USAGE)
+
+
+try:
+    main(sys.argv[1:])
+except (OSError, ValueError, sp.SubprocessError) as error:
+    notify(f"桌面动作失败：{error}")
+    sys.exit(1)

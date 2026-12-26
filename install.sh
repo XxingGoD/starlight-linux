@@ -1,9 +1,14 @@
 #!/usr/bin/env bash
 # Install only the CLI, or fetch one standalone archive without deploying it.
 set -euo pipefail
-version=v0.5.6
 repo=https://github.com/XxingGoD/starlight-linux
-source_digest=023443c83db5719b7239f3ee62c90457abffefdb1913dc315389ac4dcdb8d626
+# Release pins maintained by tools/installer.py. Never trust a downloaded manifest.
+version=v1.0.0
+amd64_digest=1ce3ed60e1157423d1d41ccc388e00cd744024ce0af5c814d94f0aa8be9777dc
+arm64_digest=cb811e3227c448499b7858cc716140a1de1dfdf01be5287e7fbf1ae8c655d35a
+configs_digest=0300d2dfb967e13742db5bff824a2afe5149010eeaa65bdc6aeb02183de00166
+scripts_digest=b05a2e0f62f53a3728f86657d5f3b1293a1861b97025d2ded12b576dddb3981b
+source_digest=fdf84b897ec7b072f82998ada24c231971d184f36404437793a155ca2b9b4e1a
 local_dir=
 archive=
 while (($#)); do
@@ -18,24 +23,17 @@ done
 if [[ -n $archive ]]; then
   asset=starlight-$archive.tar.gz
   case $archive in
-    configs) digest=0300d2dfb967e13742db5bff824a2afe5149010eeaa65bdc6aeb02183de00166 ;;
-    scripts) digest=b05a2e0f62f53a3728f86657d5f3b1293a1861b97025d2ded12b576dddb3981b ;;
+    configs) digest=$configs_digest ;;
+    scripts) digest=$scripts_digest ;;
   esac
   dir=$PWD
   dest=$dir/$asset
 else
   case $(uname -sm) in
-    'Linux x86_64')
-      asset=starlight-linux-amd64
-      digest=d6a7a0b885aa83fd8210f4f8c82b1ec1de4b5f9c0696d4a8216770d43ffa5825
-      local_digest=d6a7a0b885aa83fd8210f4f8c82b1ec1de4b5f9c0696d4a8216770d43ffa5825 ;;
-    'Linux aarch64'|'Linux arm64')
-      asset=starlight-linux-arm64
-      digest=1370362e852336505226e9de3e26bfecc6003dbfe275a1583ec6ddf2d5697f28
-      local_digest=1370362e852336505226e9de3e26bfecc6003dbfe275a1583ec6ddf2d5697f28 ;;
+    'Linux x86_64') asset=starlight-linux-amd64; digest=$amd64_digest ;;
+    'Linux aarch64'|'Linux arm64') asset=starlight-linux-arm64; digest=$arm64_digest ;;
     *) echo '需要 Linux x86_64 或 ARM64。' >&2; exit 1 ;;
   esac
-  if [[ -n $local_dir ]]; then digest=$local_digest; fi
   dir=${XDG_BIN_HOME:-$HOME/.local/bin}
   [[ $dir == /* ]] || { echo 'XDG_BIN_HOME 必须是绝对路径。' >&2; exit 1; }
   dest=$dir/starlight
@@ -43,43 +41,63 @@ fi
 mkdir -p -- "$dir"
 tmp=$(mktemp -d "$dir/.starlight-XXXXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT
-fetch() {
-  if [[ -n $local_dir ]]; then
-    cp -- "$local_dir/$asset" "$tmp/$asset"
-  else
-    curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 15 --retry 2 \
-      --max-time 300 "$repo/releases/download/$version/$asset" -o "$tmp/$asset"
-  fi
-}
-if fetch; then
-  (cd "$tmp" && printf '%s  %s\n' "$digest" "$asset" | sha256sum -c -)
-elif [[ -z $archive && -z $local_dir ]] && command -v git >/dev/null && command -v mcpp >/dev/null && command -v python3 >/dev/null; then
+
+build_from_source() {
   echo "发行包下载失败，改用固定源码构建 $version。" >&2
-  git -c http.version=HTTP/1.1 -c advice.detachedHead=false clone --quiet --depth 1 \
+  git -c http.version=HTTP/1.1 -c http.followRedirects=false -c advice.detachedHead=false clone --quiet --depth 1 \
       --branch "$version" "$repo.git" "$tmp/src"
   (
     cd "$tmp/src"
     export LC_ALL=C
-    [[ -z $(find assets src internal tools build.mcpp mcpp.toml mcpp.lock -type l -print -quit) ]] || exit 1
-    inputs=(assets src internal/packages internal/presets/{standard.list,nvim.zip,yazi.zip} tools build.mcpp mcpp.toml mcpp.lock)
-    while IFS= read -r file; do
+    # Build only from the files hashed here, never directly from the checkout.
+    find assets src internal tools build.mcpp mcpp.toml mcpp.lock -type l -print -quit >"$tmp/links"
+    [[ ! -s $tmp/links ]] || { echo '源码包含符号链接。' >&2; exit 1; }
+    shopt -s globstar nullglob dotglob
+    inputs=(build.mcpp mcpp.toml mcpp.lock tools/{artifact,embed}.py assets/banner.ansi
+            src/**/*.{cpp,cppm,h,hpp} internal/desktop internal/packages/{*,*/*}.toml
+            internal/presets/{standard.list,nvim.zip,yazi.zip})
+    while IFS= read -r file || [[ -n $file ]]; do
       [[ $file =~ ^[A-Za-z0-9_./-]+$ && $file != /* && $file != *..* ]] || exit 1
       inputs+=("internal/presets/assets/$file")
     done <internal/presets/standard.list
-    actual=$(find "${inputs[@]}" -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum)
+    find "${inputs[@]}" -name __pycache__ -prune -o -type f ! -name '*.py[co]' -print0 | sort -zu >"$tmp/files"
+    actual=$(xargs -0 sha256sum --zero <"$tmp/files" | sha256sum)
     [[ ${actual%% *} == "$source_digest" ]] || { echo '源码校验失败。' >&2; exit 1; }
     mkdir "$tmp/build"
-    cp -R --parents -- "${inputs[@]}" "$tmp/build/"
+    xargs -0 cp --parents -t "$tmp/build" -- <"$tmp/files"
     cd "$tmp/build"
-    mcpp build --release
-    cp -- "$(python3 tools/artifact.py)" "$tmp/$asset"
+    mcpp build --release --locked
+    cp -- "$(python3 -I tools/artifact.py)" "$tmp/$asset"
   )
+}
+
+curl_status=0
+if [[ -n $local_dir ]]; then
+  cp -- "$local_dir/$asset" "$tmp/$asset"
 else
-  echo "未能获取 $asset，请检查发行包地址或使用 --from-dir。" >&2; exit 1
+  curl -q -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 15 --retry 2 \
+    --max-time 300 "$repo/releases/download/$version/$asset" -o "$tmp/$asset" || curl_status=$?
 fi
-if [[ -n $archive ]]; then chmod 644 "$tmp/$asset"; else chmod 755 "$tmp/$asset"; fi
+# Only network/HTTP failures can select the separately pinned source path.
+case $curl_status in
+  0) (cd "$tmp" && printf '%s  %s\n' "$digest" "$asset" | sha256sum -c -) ;;
+  5|6|7|16|18|22|28|52|55|56|92)
+    if [[ -n $archive ]] || ! command -v git >/dev/null || ! command -v mcpp >/dev/null || ! command -v python3 >/dev/null; then
+      echo "未能获取 $asset，请检查发行包地址或使用 --from-dir。" >&2; exit 1
+    fi
+    build_from_source ;;
+  *) echo "下载 $asset 失败。" >&2; exit 1 ;;
+esac
+if [[ -n $archive ]]; then
+  chmod 644 "$tmp/$asset"
+else
+  chmod 755 "$tmp/$asset"
+  if ! actual=$("$tmp/$asset" --version) || [[ $actual != "starlight ${version#v}" ]]; then
+    echo "可执行文件版本不匹配：需要 $version。" >&2; exit 1
+  fi
+fi
 if [[ -e $dest || -L $dest ]]; then
-  if ! cmp -s "$tmp/$asset" "$dest" || [[ -z $archive && ! -x $dest ]]; then
+  if [[ -L $dest || ! -f $dest || ( -z $archive && ! -x $dest ) ]] || ! cmp -s "$tmp/$asset" "$dest"; then
     echo "保留已有文件：$dest，请先手动移走。" >&2; exit 1
   fi
 else

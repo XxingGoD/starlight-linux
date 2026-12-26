@@ -17,6 +17,7 @@ module;
 #include <vector>
 export module starlight.tasks;
 import starlight.core;
+import starlight.locale;
 import starlight.packages;
 import starlight.presets;
 import starlight.lifecycle;
@@ -41,12 +42,12 @@ void interrupt(int) { interrupted = 1; }
 bool active(const fs::path &path) {
     int fd = open(path.c_str(), O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
     if (fd < 0)
-        throw runtime_error("无法读取任务目录：" + path.string());
+        throw runtime_error(tr("无法读取任务目录：", "Cannot read task directory: ") + path.string());
     bool locked = flock(fd, LOCK_SH | LOCK_NB) != 0;
     int error = errno;
     close(fd);
     if (locked && error != EWOULDBLOCK)
-        throw runtime_error("无法读取任务锁");
+        throw runtime_error(tr("无法读取任务锁", "Cannot read task lock"));
     return locked;
 }
 std::vector<fs::path> directories(const System &s) {
@@ -64,12 +65,28 @@ fs::path locate(const System &s, const Strings &args) {
     for (auto &dir : directories(s))
         if (args.empty() || args.front() == "latest" || dir.filename() == args.front())
             return dir;
-    throw runtime_error("未找到安装任务");
+    throw runtime_error(tr("未找到安装任务", "Installation task not found"));
 }
 std::string status(const fs::path &dir) {
     auto state = read_file(dir / "state");
     if (state == "运行中" && !active(dir))
         return "已中断";
+    return state;
+}
+// The state file and control flow use the original tokens, even in English sessions.
+std::string state_label(const std::string &state) {
+    if (state == "运行中")
+        return tr("运行中", "Running");
+    if (state == "已中断")
+        return tr("已中断", "Interrupted");
+    if (state == "已暂停")
+        return tr("已暂停", "Paused");
+    if (state == "已取消")
+        return tr("已取消", "Canceled");
+    if (state == "失败")
+        return tr("失败", "Failed");
+    if (state == "完成")
+        return tr("完成", "Completed");
     return state;
 }
 
@@ -142,7 +159,7 @@ struct Journal {
     Journal(const fs::path &path, size_t count) : dir(path), lock(dir), total(count) {
         stream.exceptions(std::ios::failbit | std::ios::badbit);
         stream.open(dir / "task.log", std::ios::app);
-        progress("任务 " + dir.filename().string() + " · 日志 " + (dir / "task.log").string());
+        progress(tr("任务 ", "Task ") + dir.filename().string() + tr(" · 日志 ", " · Log ") + (dir / "task.log").string());
     }
     void report(const std::string &id, const std::string &message, int tint = 81) {
         auto line = id + " · " + message;
@@ -155,36 +172,38 @@ struct Journal {
         Temp temp(dir);
         write_file(temp.path / "state", value);
         fs::rename(temp.path / "state", dir / "state");
-        report("任务", value, value == "失败" ? 203 : 115);
+        report(tr("任务", "Task"), state_label(value), value == "失败" ? 203 : 115);
     }
     void checkpoint() {
         if (exists_any(dir / "cancel")) {
             state("已取消");
-            throw runtime_error("已取消剩余任务；已完成的项目未回滚");
+            throw runtime_error(tr("已取消剩余任务；已完成的项目未回滚",
+                                   "Remaining tasks canceled. Completed items were not rolled back."));
         }
         if (interrupted || exists_any(dir / "pause")) {
             state("已暂停");
-            throw runtime_error("任务已暂停。继续：starlight task resume " + dir.filename().string());
+            throw runtime_error(tr("任务已暂停。继续：starlight task resume ", "Task paused. Resume: starlight task resume ") +
+                                dir.filename().string());
         }
     }
     void fail(const std::string &id, const std::string &why) {
         errors.emplace(id, why);
         ++done;
-        report(id, "失败：" + why, 203);
+        report(id, tr("失败：", "Failed: ") + why, 203);
     }
     void complete(const std::string &id, bool skipped) {
         auto marker = dir / "confirmed" / id;
         if (!exists_any(marker))
             write_file(marker, "");
         ++done;
-        report(id, skipped ? "跳过（已安装）" : "完成", skipped ? 246 : 115);
+        report(id, skipped ? tr("跳过（已安装）", "Skipped (already installed)") : tr("完成", "Completed"), skipped ? 246 : 115);
     }
 };
 
 void execute(const System &s, const PlanInput &plan, const Steps &steps, const std::vector<fs::path> &dest,
              const TaskOptions &options, Journal &log) {
     for (auto &step : steps)
-        log.report(step.item.id, "等待", 246);
+        log.report(step.item.id, tr("等待", "Waiting"), 246);
     log.checkpoint();
     if (std::ranges::any_of(steps, [](auto &step) { return !step.item.installed; }))
         prepare_manager(s);
@@ -232,10 +251,10 @@ void execute(const System &s, const PlanInput &plan, const Steps &steps, const s
         }
         auto failed = std::ranges::find_if(i.deps, [&](const auto &dep) { return log.errors.contains(dep); });
         if (failed != i.deps.end()) {
-            log.fail(i.id, "跳过，依赖失败：" + *failed);
+            log.fail(i.id, tr("跳过，依赖失败：", "Skipped because a dependency failed: ") + *failed);
             continue;
         }
-        log.report(i.id, "安装", 221);
+        log.report(i.id, tr("安装", "Installing"), 221);
         InstallRecord record(s, i);
         try {
             auto file = files.find(i.id);
@@ -250,24 +269,26 @@ void execute(const System &s, const PlanInput &plan, const Steps &steps, const s
     }
     log.checkpoint();
     if (!dest.empty()) {
+        const std::string group = tr("配置与脚本", "Configs and scripts");
         if (!log.errors.empty()) {
-            log.fail("配置与脚本", "跳过，软件安装失败");
+            log.fail(group, tr("跳过，软件安装失败", "Skipped because software installation failed"));
         } else {
-            log.report("配置与脚本", "部署", 221);
+            log.report(group, tr("部署", "Deploying"), 221);
             try {
                 configure(s, plan, dest);
                 ++log.done;
-                log.report("配置与脚本", "完成", 115);
+                log.report(group, tr("完成", "Completed"), 115);
             } catch (const std::exception &e) {
-                log.fail("配置与脚本", e.what());
+                log.fail(group, e.what());
             }
         }
     }
     if (!log.errors.empty()) {
         for (auto &[id, reason] : log.errors)
-            log.report("失败摘要", id + "：" + reason, 203);
+            log.report(tr("失败摘要", "Failure summary"), id + tr("：", ": ") + reason, 203);
         log.state("失败");
-        throw runtime_error("查看日志：" + (log.dir / "task.log").string() + "；重试：starlight task retry " + log.dir.filename().string());
+        throw runtime_error(tr("查看日志：", "See log: ") + (log.dir / "task.log").string() +
+                            tr("；重试：starlight task retry ", "; retry: starlight task retry ") + log.dir.filename().string());
     }
     log.state("完成");
 }
@@ -277,7 +298,8 @@ export namespace sl {
 void task_command(const System &s, std::string_view action, const Strings &args) {
     if (action == "list") {
         for (const auto &dir : tasks::directories(s))
-            std::cout << dir.filename().string() << '\t' << tasks::status(dir) << '\t' << (dir / "task.log").string() << '\n';
+            std::cout << dir.filename().string() << '\t' << tasks::state_label(tasks::status(dir)) << '\t'
+                      << (dir / "task.log").string() << '\n';
         return;
     }
     auto dir = tasks::locate(s, args);
@@ -287,17 +309,19 @@ void task_command(const System &s, std::string_view action, const Strings &args)
         return;
     }
     if (!tasks::active(dir) || tasks::status(dir) != "运行中")
-        throw runtime_error("任务不在运行中");
+        throw runtime_error(tr("任务不在运行中", "Task is not running"));
     write_file(dir / action, "");
-    progress(action == "pause" ? "已请求暂停，等待当前事务结束" : "已请求取消，等待当前事务结束");
+    progress(action == "pause" ? tr("已请求暂停，等待当前事务结束", "Pause requested. Waiting for the current transaction to finish.")
+                               : tr("已请求取消，等待当前事务结束", "Cancellation requested. Waiting for the current transaction to finish."));
 }
 PlanInput resume_plan(const System &s, const Strings &args, bool retry, TaskOptions &options) {
     auto dir = tasks::locate(s, args);
     auto status = tasks::status(dir);
     if (tasks::active(dir) || status == "完成")
-        throw runtime_error("任务已完成或正在运行");
+        throw runtime_error(tr("任务已完成或正在运行", "Task has already completed or is running"));
     if (retry && status != "失败")
-        throw runtime_error("仅失败任务可重试；中断或暂停的任务请使用 task resume");
+        throw runtime_error(tr("仅失败任务可重试；中断或暂停的任务请使用 task resume",
+                               "Only failed tasks can be retried. Use task resume for interrupted or paused tasks."));
     options.directory = dir;
     options.checkpoint = read_file(dir / "state");
     return manifest(s, dir / "plan.toml");
@@ -306,10 +330,12 @@ void validate_resume(const System &s, const std::vector<Step> &steps, const Task
     if (options.directory.empty())
         return;
     if (tasks::inputs(s, steps) != read_file(options.directory / "inputs"))
-        throw runtime_error("平台、目录或软件定义已变化，请重新规划安装");
+        throw runtime_error(tr("平台、目录或软件定义已变化，请重新规划安装",
+                               "The platform, directories or package definitions have changed. Create a new installation plan."));
     for (auto &step : steps)
         if (!step.item.installed && exists_any(options.directory / "confirmed" / step.item.id))
-            throw runtime_error("已确认项目不再可用，请重新规划安装：" + step.item.id);
+            throw runtime_error(tr("已确认项目不再可用，请重新规划安装：",
+                                   "Create a new installation plan. A confirmed item is no longer available: ") + step.item.id);
 }
 void run_tasks(const System &s, const PlanInput &plan, const std::vector<Step> &steps,
                const std::vector<fs::path> &dest, const TaskOptions &options) {
@@ -317,7 +343,7 @@ void run_tasks(const System &s, const PlanInput &plan, const std::vector<Step> &
     tasks::Journal log(dir, steps.size() + !dest.empty());
     if (!options.directory.empty()) {
         if (options.checkpoint != read_file(dir / "state"))
-            throw runtime_error("任务状态已变化，请重新预览");
+            throw runtime_error(tr("任务状态已变化，请重新预览", "Task state has changed. Preview the plan again."));
         for (auto marker : {"pause", "cancel"})
             fs::remove(dir / marker);
     }
@@ -328,7 +354,7 @@ void run_tasks(const System &s, const PlanInput &plan, const std::vector<Step> &
         tasks::execute(s, plan, steps, dest, options, log);
     } catch (const std::exception &e) {
         if (read_file(dir / "state") == "运行中") {
-            log.report("失败摘要", e.what(), 203);
+            log.report(tr("失败摘要", "Failure summary"), e.what(), 203);
             log.state("失败");
         }
         throw;

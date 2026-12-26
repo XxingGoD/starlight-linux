@@ -134,6 +134,10 @@ def portable_data(path):
 
 
 add('assets/banner.ansi', Path('assets/banner.ansi').read_bytes())
+for path in sorted(Path('internal/desktop').glob('*')):
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(path)
+    add('desktop/' + path.name, path.read_bytes())
 for name in ['nvim', 'yazi']:
     with zipfile.ZipFile(root / (name + '.zip')) as archive:
         for member in archive.infolist():

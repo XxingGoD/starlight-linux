@@ -6,6 +6,7 @@ module;
 #include <string_view>
 #include <vector>
 export module starlight.preview;
+import starlight.locale;
 
 export namespace sl {
 struct Ink {
@@ -27,18 +28,21 @@ struct PreviewLine {
         std::string_view s = text;
         if (!number) {
             constexpr std::string_view left = "── ", right = " ──";
+            const std::string_view separator = tr("：", ":");
             if (s.starts_with(left) && s.ends_with(right)) {
                 emit(left, label);
                 emit(s.substr(left.size(), s.size() - left.size() - right.size()), Ink{path.fg, -1, true});
                 emit(right, label);
             } else if (s.starts_with("  /")) {
                 emit(s, path);
-            } else if (s.starts_with("…") || s.starts_with("（") || s.starts_with("[") || s.starts_with("无法")) {
+            } else if (s.starts_with("…") || s.starts_with(tr("（", "(")) || s.starts_with("[") ||
+                       s.starts_with(tr("无法", "Cannot"))) {
                 emit(s, section);
-            } else if (auto colon = s.find("："); colon != s.npos) {
-                auto split = colon + std::string_view("：").size();
+            } else if (auto colon = s.find(separator); colon != s.npos) {
+                auto split = colon + separator.size();
                 emit(s.substr(0, split), label);
-                emit(s.substr(split), s.starts_with("个人配置") ? title : s.starts_with("说明") ? Ink{} : path);
+                emit(s.substr(split), s.starts_with(tr("个人配置", "Personal configuration")) ? title
+                                     : s.starts_with(tr("说明", "Description")) ? Ink{} : path);
             } else {
                 emit(s, Ink{});
             }

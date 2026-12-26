@@ -4,6 +4,9 @@ import std;
 int main() {
     mcpp::rerun_if_changed("tools/embed.py");
     mcpp::rerun_if_changed("assets/banner.ansi");
+    mcpp::rerun_if_changed("internal/desktop/sl-action");
+    mcpp::rerun_if_changed("internal/desktop/sl-theme");
+    mcpp::rerun_if_changed("internal/desktop/starlight-session-start");
     mcpp::rerun_if_changed_glob("internal/packages/*.toml");
     mcpp::rerun_if_changed_glob("internal/packages/*/*.toml");
     mcpp::rerun_if_changed_glob("internal/presets/**/*.zip");

@@ -1,0 +1,18 @@
+#!/bin/sh
+# Reuse the desktop transaction rather than mutating individual theme files.
+set -eu
+if [ "$#" != 1 ] || [ ! -f "$1" ]; then
+    echo '用法：sl-theme 图片文件' >&2
+    exit 2
+fi
+image=$1
+bin=${XDG_BIN_HOME:-"$HOME/.local/bin"}
+read -r desktop mode backend kind < "${XDG_CONFIG_HOME:-$HOME/.config}/starlight/theme/session"
+if [ "$kind" = static ]; then
+    exec "$bin/sl-action" set-wallpaper "$backend" "$image"
+fi
+set -- desktop "$desktop" --theme-only --theme "$mode" --wallpaper "$image" -y
+if [ "$desktop" = hyprland ]; then set -- "$@" --experimental; fi
+if [ "$backend" = dms ]; then set -- "$@" --dms; fi
+if [ -x "$bin/starlight" ]; then exec "$bin/starlight" "$@"; fi
+exec starlight "$@"

@@ -11,6 +11,7 @@ module;
 #include <vector>
 export module starlight.packages;
 import starlight.core;
+import starlight.locale;
 import starlight.transfers;
 import tomlplusplus;
 
@@ -37,11 +38,11 @@ Strings strings(const toml::table &t, std::string_view key) {
         return out;
     auto a = t[key].as_array();
     if (!a)
-        throw runtime_error(std::string(key) + " 需要数组");
+        throw runtime_error(std::string(key) + tr(" 需要数组", " must be an array"));
     for (auto &v : *a) {
         auto s = v.value<std::string>();
         if (!s || s->empty())
-            throw runtime_error(std::string(key) + " 包含空值或非字符串");
+            throw runtime_error(std::string(key) + tr(" 包含空值或非字符串", " contains an empty or non-string value"));
         out.push_back(*s);
     }
     return out;
@@ -180,7 +181,7 @@ std::string_view project_page(std::string_view id) {
     static const auto pages = toml::parse(asset("internal/packages/homepages.toml"));
     return pages[id].value<std::string_view>().value();
 }
-std::vector<Item> catalog(const System &s) {
+std::vector<Item> catalog(const System &s, bool probe = true) {
     auto data = toml::parse(asset("internal/packages/catalog.toml"));
     auto pins = toml::parse(asset("internal/packages/releases.toml"));
     std::vector<Item> items;
@@ -207,7 +208,7 @@ std::vector<Item> catalog(const System &s) {
             i.pkg = variant("apt", std::move(i.pkg));
         i.pkg = variant(s.distro, std::move(i.pkg));
         i.deps = strings(t, "deps");
-        i.installed = installed(s, i);
+        i.installed = probe && installed(s, i);
         auto pin = pins[i.id].as_table();
         if (pin && pin->contains("npm")) {
             i.npm = field(*pin, "npm");
@@ -250,7 +251,7 @@ std::vector<Item> catalog(const System &s) {
         if (i.id == "ifda")
             i.hint = "GitHub (SHA256) · 源码构建 · Python/Go/C++ · moria";
         if (i.category.contains('/') && !i.binary.empty() && i.binary != i.id)
-            i.hint += " · 命令 " + i.binary;
+            i.hint += tr(" · 命令 ", " · command ") + i.binary;
         for (auto &dep : i.deps)
             i.hint += " · " + dep;
         items.push_back(std::move(i));
@@ -262,13 +263,13 @@ std::vector<Step> plan(const System &s, const std::vector<Item> &all, const Stri
     std::map<std::string, const Item *> by;
     for (auto &i : all)
         if (i.id.empty() || !by.emplace(i.id, &i).second)
-            throw runtime_error("软件 ID 重复或为空");
+            throw runtime_error(tr("软件 ID 重复或为空", "Duplicate or empty software ID"));
     std::map<std::string, int> state;
     auto visit = [&](auto &&visit, const std::string &id) -> void {
         if (!by.contains(id))
-            throw runtime_error("未知软件：" + id);
+            throw runtime_error(tr("未知软件：", "Unknown software: ") + id);
         if (state[id] == 1)
-            throw runtime_error("软件依赖成环：" + id);
+            throw runtime_error(tr("软件依赖成环：", "Dependency cycle: ") + id);
         if (state[id] == 2)
             return;
         state[id] = 1;
@@ -289,9 +290,9 @@ std::vector<Step> plan(const System &s, const std::vector<Item> &all, const Stri
             else if (i.id == "ifda")
                 source = "GitHub (SHA256) · 源码构建";
             else if (s.manager == "仅配置")
-                throw runtime_error("当前发行版不支持安装：" + id);
+                throw runtime_error(tr("当前发行版不支持安装：", "Installation is not supported on this distribution: ") + id);
             else if (upstream && i.digest.empty())
-                throw runtime_error(i.name + " 暂不支持架构：" + s.arch);
+                throw runtime_error(i.name + tr(" 暂不支持架构：", " is unavailable for architecture: ") + s.arch);
             else if (!executable(i.alias).empty())
                 source = "链接 " + i.alias + " → " + i.binary;
             else if (!i.npm.empty())
@@ -315,8 +316,12 @@ std::vector<Step> plan(const System &s, const std::vector<Item> &all, const Stri
 } // namespace sl
 export namespace sl {
 void admin(Strings args) {
-    if (geteuid() != 0)
-        args.insert(args.begin(), {"sudo", "--"});
+    if (geteuid() != 0) {
+        if (env("STARLIGHT_BACKGROUND") == "1")
+            args.insert(args.begin(), {"sudo", "-n", "--"});
+        else
+            args.insert(args.begin(), {"sudo", "--"});
+    }
     // The child inherits the mask. Deliver terminal interrupts to the parent
     // only after the package database transaction has returned.
     sigset_t blocked, previous;
@@ -324,7 +329,7 @@ void admin(Strings args) {
     for (int signal : {SIGINT, SIGQUIT, SIGHUP, SIGTERM})
         sigaddset(&blocked, signal);
     if (sigprocmask(SIG_BLOCK, &blocked, &previous))
-        throw runtime_error("无法保护系统软件事务");
+        throw runtime_error(tr("无法保护系统软件事务", "Cannot protect system package transaction"));
     try {
         checked(args);
     } catch (...) {
@@ -340,7 +345,7 @@ void native(const System &s, const Strings &names) {
                   : s.manager == "dnf" ? Strings{"dnf", "install", "-y"}
                                        : Strings{"pacman", "-S", "--needed", "--noconfirm"};
     cmd.insert(cmd.end(), names.begin(), names.end());
-    progress(s.manager + " · 安装 " + std::to_string(names.size()) + " 项");
+    progress(s.manager + tr(" · 安装 ", " · Installing ") + std::to_string(names.size()) + tr(" 项", " package(s)"));
     admin(cmd);
 }
 bool available(const System &s, const Item &i) {
@@ -360,12 +365,12 @@ void publish(const System &s, const Item &i, Temp &stage, const std::vector<Entr
     try {
         for (auto &e : links) {
             if (exists_any(e.target))
-                throw runtime_error("拒绝覆盖：" + e.target.string());
+                throw runtime_error(tr("拒绝覆盖：", "Refusing to overwrite: ") + e.target.string());
             fs::create_symlink(e.source, e.target);
             ++count;
         }
         if (!installed(s, i))
-            throw runtime_error("安装后未找到可用命令：" + i.id);
+            throw runtime_error(tr("安装后未找到可用命令：", "No usable command after installation: ") + i.id);
     } catch (...) {
         while (count)
             fs::remove(links[--count].target);
@@ -403,7 +408,7 @@ void pwncli_install(const System &s, const Item &i) {
                     throw runtime_error("pwncli 不可用：" + target.string());
                 return;
             }
-            throw runtime_error("拒绝覆盖：" + target.string());
+            throw runtime_error(tr("拒绝覆盖：", "Refusing to overwrite: ") + target.string());
         }
         fs::create_directories(target.parent_path());
         fs::create_symlink(existing, target);
@@ -420,7 +425,7 @@ void pwncli_install(const System &s, const Item &i) {
         present = false;
     }
     if (present)
-        throw runtime_error("拒绝覆盖：" + target.string());
+        throw runtime_error(tr("拒绝覆盖：", "Refusing to overwrite: ") + target.string());
     if (i.url.empty() || i.digest.size() != 64)
         throw runtime_error("pwncli 缺少 wheel 下载配置");
     Strings tools;
@@ -456,7 +461,7 @@ export void release(const System &s, const Item &i, const fs::path &download = {
     }
     bool zip = i.url.ends_with(".zip");
     if (i.digest.size() != 64 && i.digest.size() != 128)
-        throw runtime_error("发行包摘要长度无效：" + i.id);
+        throw runtime_error(tr("发行包摘要长度无效：", "Invalid release digest length: ") + i.id);
     const bool sha512 = i.digest.size() == 128;
     const std::string sum = sha512 ? "sha512sum" : "sha256sum";
     Strings tools;
@@ -667,7 +672,7 @@ export void release(const System &s, const Item &i, const fs::path &download = {
                 }
         }
         if (bin.empty() || (!i.verify.empty() && run({bin, i.verify}, true)))
-            throw runtime_error("发行包不可用：" + name);
+            throw runtime_error(tr("发行包不可用：", "Release unavailable: ") + name);
         links.push_back({bin, s.bin / name});
     }
     publish(s, i, stage, links);
@@ -757,7 +762,7 @@ void install_one(const System &s, const Step &step, const fs::path &download = {
         native(s, names);
         if (!installed(s, i) && !expose(s, i)) {
             if (i.digest.empty())
-                throw runtime_error("安装后未找到：" + i.id);
+                throw runtime_error(tr("安装后未找到：", "Not found after installation: ") + i.id);
             release(s, i);
         }
     }

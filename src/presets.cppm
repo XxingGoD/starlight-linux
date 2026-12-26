@@ -3,8 +3,10 @@ module;
 #include <filesystem>
 #include <iostream>
 #include <map>
+#include <set>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <unistd.h>
 #include <vector>
 #include <cstdio>
@@ -12,9 +14,11 @@ module;
 #include <sys/syscall.h>
 export module starlight.presets;
 import starlight.core;
+import starlight.locale;
 import starlight.deploy;
 import starlight.preview;
 import starlight.packages;
+import starlight.indexes;
 import tomlplusplus;
 
 export namespace sl {
@@ -51,6 +55,65 @@ struct Resource {
 };
 } // namespace sl
 namespace sl {
+// Translate only the display text. Resource definitions and exported files stay unchanged.
+struct ResourceText {
+    const char *name, *description;
+};
+ResourceText resource_text(const Resource &r) {
+    const auto *name = r.name.c_str();
+    const auto *description = r.description.c_str();
+    if (!english())
+        return {name, description};
+    if (r.id == "fish-functions")
+        name = tr(name, "Fish extensions");
+    else if (r.id == "kitty-theme")
+        name = tr(name, "Kitty static theme");
+    else if (r.id == "ida")
+        name = tr(name, "IDA plugins");
+    else if (r.id == "pwn")
+        name = tr(name, "PWN environment");
+    else if (r.id == "pwncli")
+        name = tr(name, "pwncli settings");
+    static constexpr struct {
+        std::string_view id;
+        const char *text;
+    } descriptions[] = {
+        {"fish", "Vi key bindings, Yazi navigation and terminal aliases"},
+        {"bash", "Interactive shell and command completion"},
+        {"zsh", "History, autocompletion and prompt"},
+        {"fish-functions", "Personal functions and shortcuts"},
+        {"starship", "Full shell prompt"},
+        {"starship-lite", "Lightweight prompt in a separate file"},
+        {"kitty", "Cursor, fonts and tabs"},
+        {"tmux", "Terminal multiplexing and split-pane shortcuts"},
+        {"yazi", "File management, plugins and key bindings"},
+        {"neovim", "Personal editor and plugin settings"},
+        {"vim", "Lightweight editing and persistent undo"},
+        {"git", "Global preferences without identity or credentials"},
+        {"gdb", "Local debugging, object display and native TUI layout"},
+        {"ida", "User plugins for IDA (reverse engineering, PWN and synchronization)"},
+        {"pwn", "Script templates, shell environment and GDB extension autoloading"},
+        {"pwncli", "pwncli settings for debugging, patchelf and remote targets"},
+        {"fastfetch", "System information in the terminal"},
+        {"btop", "System resource monitor and static theme"},
+        {"cava", "Audio spectrum in the terminal"},
+        {"fonts", "Monospace, CJK and emoji font fallback"},
+        {"kitty-theme", "Static colors for the Kitty preset without desktop color extraction"},
+        {"satty", "Annotate and copy Wayland screenshots"},
+        {"pwn-exp", "Create a pwntools script template"},
+        {"preview", "Preview text, images, PDFs and archives"},
+        {"lsi", "View images in the terminal"},
+        {"media-info", "View audio and video metadata"},
+        {"compressvideos", "Batch-compress videos and keep the originals"},
+        {"video2gif", "Convert video to GIF"},
+        {"satty-clipboard", "Annotate an image from the clipboard"},
+        {"timer", "Terminal countdown with optional libnotify desktop notifications"},
+    };
+    for (auto &entry : descriptions)
+        if (r.id == entry.id)
+            return {name, tr(description, entry.text)};
+    return {name, description};
+}
 std::vector<Resource> with_scripts(std::vector<Resource> items) {
     const auto data = toml::parse(asset("internal/packages/scripts.toml"));
     const auto &scripts = *data["script"].as_array();
@@ -145,18 +208,19 @@ const Resource &resource(const std::string &id, bool script) {
     for (auto &item : resources_list())
         if (item.script() == script && item.id == id)
             return item;
-    throw runtime_error((script ? "未知脚本：" : "未知配置：") + id);
+    throw runtime_error((script ? tr("未知脚本：", "Unknown script: ") : tr("未知配置：", "Unknown configuration: ")) + id);
 }
 std::vector<Option> choices(bool script, const System *display) {
     std::vector<Option> out;
     for (auto &r : resources_list()) {
         if (r.script() != script)
             continue;
-        std::string hint = script ? "自动安装依赖：" : "建议依赖：";
+        std::string hint = script ? tr("自动安装依赖：", "Automatically installed dependencies: ")
+                                  : tr("建议依赖：", "Suggested dependencies: ");
         for (auto &dep : r.deps)
             hint += dep + " ";
         if (r.deps.empty())
-            hint += "无";
+            hint += tr("无", "None");
         std::string target;
         if (display) {
             auto path = r.target(*display);
@@ -165,7 +229,8 @@ std::vector<Option> choices(bool script, const System *display) {
         }
         // Presets describe their primary application; the bundled scripts are ours.
         auto page = script || r.deps.empty() ? project_page("starlight") : project_page(r.deps.front());
-        out.push_back({r.id, r.name, r.category, r.description, false, std::move(hint), std::move(target), page});
+        auto text = resource_text(r);
+        out.push_back({r.id, text.name, r.category, text.description, false, std::move(hint), std::move(target), page});
     }
     return out;
 }
@@ -184,17 +249,46 @@ void add_dependencies(PlanInput &m) {
 void check_keys(const toml::table &t, const Strings &keys) {
     for (auto &&[key, value] : t)
         if (!std::ranges::contains(keys, key.str()))
-            throw runtime_error("未知清单字段：" + std::string(key.str()));
+            throw runtime_error(tr("未知清单字段：", "Unknown manifest field: ") + std::string(key.str()));
 }
 bool flag(const toml::table &t, std::string_view k) {
     if (!t.contains(k))
         return false;
     if (!t[k].is_boolean())
-        throw runtime_error("清单需要布尔值：" + std::string(k));
+        throw runtime_error(tr("清单需要布尔值：", "Manifest field must be a boolean: ") + std::string(k));
     return *t[k].value<bool>();
+}
+// import-env also accepts unversioned 0.x exports. A versioned file must use
+// the same portable subset even when passed to the broader apply command.
+PlanInput portable_manifest(const toml::table &t) {
+    if (t.contains("spec"))
+        plugins::check_spec(t);
+    check_keys(t, {"spec", "mode", "packages", "configs", "scripts", "with_deps"});
+    PlanInput m;
+    m.packages = strings(t, "packages");
+    m.configs = strings(t, "configs");
+    m.scripts = strings(t, "scripts");
+    if (m.packages.empty() && m.configs.empty() && m.scripts.empty())
+        throw runtime_error(tr("环境清单为空", "Environment manifest is empty"));
+    m.with_deps = flag(t, "with_deps");
+    if (t.contains("mode"))
+        m.mode = field(t, "mode");
+    if (m.mode != "link" && m.mode != "copy")
+        throw runtime_error(tr("部署方式必须为 link 或 copy", "Deployment mode must be link or copy"));
+    for (const auto *ids : {&m.packages, &m.configs, &m.scripts}) {
+        std::set<std::string_view> seen;
+        for (auto &id : *ids) {
+            plugins::token(tr("项目 ID", "Item ID"), id);
+            if (!seen.insert(id).second)
+                throw runtime_error(tr("清单含重复项目：", "Duplicate item in the manifest: ") + id);
+        }
+    }
+    return m;
 }
 PlanInput manifest(const System &s, const fs::path &file) {
     auto t = toml::parse(read_file(file));
+    if (t.contains("spec"))
+        return portable_manifest(t);
     check_keys(t, {"mode", "packages", "configs", "scripts", "with_deps", "bootstrap", "dotfiles"});
     PlanInput m;
     m.packages = strings(t, "packages");
@@ -206,33 +300,34 @@ PlanInput manifest(const System &s, const fs::path &file) {
     if (t.contains("dotfiles")) {
         auto array = t["dotfiles"].as_array();
         if (!array)
-            throw runtime_error("dotfiles 必须是表数组");
+            throw runtime_error(tr("dotfiles 必须是表数组", "dotfiles must be an array of tables"));
         for (auto &row : *array) {
             auto d = row.as_table();
             if (!d)
-                throw runtime_error("dotfiles 格式错误");
+                throw runtime_error(tr("dotfiles 格式错误", "Invalid dotfiles format"));
             check_keys(*d, {"source", "target", "template"});
             fs::path src = field(*d, "source"), target = field(*d, "target");
             if (src.empty() || target.empty() || target.is_absolute() ||
                 target.lexically_normal() == "." || std::ranges::find(target, "..") != target.end() ||
                 src.native().contains('\0') || target.native().contains('\0'))
-                throw runtime_error("需要 source 和相对于配置目录的 target");
+                throw runtime_error(tr("需要 source 和相对于配置目录的 target",
+                                       "Specify a source and a target relative to the configuration directory"));
             src = (fs::absolute(file).parent_path() / src).lexically_normal();
             bool render = flag(*d, "template");
             if (!fs::exists(src) || (render && !fs::is_regular_file(src)))
-                throw runtime_error("源文件不可用：" + src.string());
+                throw runtime_error(tr("源文件不可用：", "Source file unavailable: ") + src.string());
             m.local.push_back({src, (s.config / target).lexically_normal(), render});
         }
     }
     if (m.configs.empty() && m.scripts.empty() && m.packages.empty() && m.local.empty())
-        throw runtime_error("清单为空");
+        throw runtime_error(tr("清单为空", "Manifest is empty"));
     return m;
 }
 std::vector<fs::path> targets(const System &s, const PlanInput &m) {
     if (m.mode != "link" && m.mode != "copy")
-        throw runtime_error("部署方式必须为 link 或 copy");
+        throw runtime_error(tr("部署方式必须为 link 或 copy", "Deployment mode must be link or copy"));
     if (m.bootstrap && !std::ranges::contains(m.configs, "neovim"))
-        throw runtime_error("--bootstrap 需要选择 neovim 配置");
+        throw runtime_error(tr("--bootstrap 需要选择 neovim 配置", "--bootstrap requires selecting the neovim configuration"));
     std::vector<fs::path> paths;
     for (auto &id : m.configs)
         paths.push_back(resource(id, false).target(s));
@@ -245,16 +340,16 @@ std::vector<fs::path> targets(const System &s, const PlanInput &m) {
         bool script = k >= m.configs.size() && k < m.configs.size() + m.scripts.size();
         if (!t.has_filename() || overlap(t, s.data) || overlap(t, s.state) ||
             (!script && overlap(t, s.bin)))
-            throw runtime_error("配置目标无效：" + t.string());
+            throw runtime_error(tr("配置目标无效：", "Invalid configuration target: ") + t.string());
         for (auto &p : paths)
             if (&p != &t && overlap(p, t))
-                throw runtime_error("配置目标重叠：" + t.string());
+                throw runtime_error(tr("配置目标重叠：", "Overlapping configuration targets: ") + t.string());
         for (auto &d : m.local)
             if (overlap(t, d.source) || overlap(t, fs::canonical(d.source)))
-                throw runtime_error("源与目标重叠");
+                throw runtime_error(tr("源与目标重叠", "Source and target overlap"));
         for (fs::path p = t.parent_path(); p != "/"; p = p.parent_path())
             if (exists_any(p) && !fs::is_directory(fs::symlink_status(p)))
-                throw runtime_error("拒绝穿透软链接或非目录：" + p.string());
+                throw runtime_error(tr("拒绝穿透软链接或非目录：", "Refusing to traverse a symlink or non-directory: ") + p.string());
     }
     return paths;
 }
@@ -278,7 +373,7 @@ std::string render(const System &s, std::string_view input) {
         input.remove_prefix(pos + 2);
         auto end = input.find("}}");
         if (end == input.npos)
-            throw runtime_error("模板缺少 }}");
+            throw runtime_error(tr("模板缺少 }}", "Template is missing }}"));
         auto token = std::string(input.substr(0, end));
         input.remove_prefix(end + 2);
         if (token.starts_with("if installed \"") && token.ends_with('"')) {
@@ -292,13 +387,13 @@ std::string render(const System &s, std::string_view input) {
             if (active.back())
                 out += vars.at(token);
         } else
-            throw runtime_error("未知模板表达式：" + token);
+            throw runtime_error(tr("未知模板表达式：", "Unknown template expression: ") + token);
     }
     if (active.size() != 1)
-        throw runtime_error("模板缺少 end");
+        throw runtime_error(tr("模板缺少 end", "Template is missing end"));
     return out;
 }
-fs::path prepare(const System &s, const fs::path &root, const Resource &r) {
+export fs::path prepare(const System &s, const fs::path &root, const Resource &r) {
     const auto &rel = r.path;
     auto dest = root / r.exported();
     if (r.script()) {
@@ -318,10 +413,10 @@ fs::path prepare(const System &s, const fs::path &root, const Resource &r) {
         found = true;
     }
     if (!found)
-        throw runtime_error("配置资源缺失：" + r.id);
+        throw runtime_error(tr("配置资源缺失：", "Missing configuration resource: ") + r.id);
     return dest;
 }
-bool textual_config(const std::string &data) {
+export bool textual_config(const std::string &data) {
     const size_t limit = std::min<size_t>(data.size(), 8192);
     for (size_t i = 0; i < limit; ++i) {
         auto c = static_cast<unsigned char>(data[i]);
@@ -343,19 +438,22 @@ Preview preview_config(const System &s, const std::string &id) {
             files.push_back(entry.path());
     std::ranges::sort(files);
     if (files.empty())
-        throw runtime_error("配置资源为空：" + id);
+        throw runtime_error(tr("配置资源为空：", "Empty configuration resource: ") + id);
     Preview out;
     auto &rows = out.lines;
-    rows.emplace_back("个人配置：" + r.name + " [" + r.id + "]");
-    rows.emplace_back("目标：" + target.string());
-    rows.emplace_back("说明：" + r.description);
+    auto text = resource_text(r);
+    rows.emplace_back(std::string(tr("个人配置：", "Personal configuration: ")) + text.name + " [" + r.id + "]");
+    rows.emplace_back(tr("目标：", "Target: ") + target.string());
+    rows.emplace_back(std::string(tr("说明：", "Description: ")) + text.description);
     std::string deps;
     for (const auto &dep : r.deps) {
         if (!deps.empty())
             deps += ' ';
         deps += dep;
     }
-    rows.emplace_back("依赖：" + (deps.empty() ? "无" : deps));
+    if (deps.empty())
+        deps = tr("无", "None");
+    rows.emplace_back(tr("依赖：", "Dependencies: ") + deps);
     const std::string exported = fs::path(r.exported()).generic_string();
     std::vector<fs::path> destinations;
     destinations.reserve(files.size());
@@ -371,7 +469,7 @@ Preview preview_config(const System &s, const std::string &id) {
         destinations.push_back(suffix.empty() ? target : target / suffix);
     }
     if (files.size() > 1) {
-        rows.emplace_back("文件 (" + std::to_string(files.size()) + ")：");
+        rows.emplace_back(tr("文件 (", "Files (") + std::to_string(files.size()) + tr(")：", "):"));
         for (const auto &dest : destinations)
             rows.emplace_back("  " + dest.string());
     }
@@ -384,11 +482,11 @@ Preview preview_config(const System &s, const std::string &id) {
         rows.emplace_back("── " + destinations[i].string() + " ──");
         auto data = read_file(files[i]);
         if (!textual_config(data)) {
-            rows.emplace_back("[二进制文件 · " + std::to_string(data.size()) + " 字节]");
+            rows.emplace_back(tr("[二进制文件 · ", "[Binary file · ") + std::to_string(data.size()) + tr(" 字节]", " bytes]"));
             continue;
         }
         if (total_cut) {
-            rows.emplace_back("… 已达到预览行数上限，省略内容 …");
+            rows.emplace_back(tr("… 已达到预览行数上限，省略内容 …", "… Preview line limit reached. Content omitted. …"));
             continue;
         }
         std::istringstream in(std::move(data));
@@ -403,12 +501,12 @@ Preview preview_config(const System &s, const std::string &id) {
             }
         }
         if (lines == 0) {
-            rows.emplace_back("（空文件）");
+            rows.emplace_back(tr("（空文件）", "(Empty file)"));
             continue;
         }
         if (shown < lines) {
-            rows.emplace_back("… 内容已截断（显示 " + std::to_string(shown) + " / " +
-                              std::to_string(lines) + " 行）");
+            rows.emplace_back(tr("… 内容已截断（显示 ", "… Content truncated (showing ") + std::to_string(shown) + " / " +
+                              std::to_string(lines) + tr(" 行）", " lines)"));
         }
         if (total_lines >= total_limit)
             total_cut = true;
@@ -424,10 +522,10 @@ void download(const System &s, Strings ids, fs::path out, bool dry, bool scripts
     if (!out.has_filename() && out != out.root_path())
         out = out.parent_path();
     if (exists_any(out))
-        throw runtime_error("保留已有目录，请更换 --output：" + out.string());
+        throw runtime_error(tr("保留已有目录，请更换 --output：", "Directory already exists. Choose a different --output: ") + out.string());
     for (auto it = ids.begin(); it != ids.end(); ++it) {
         if (std::find(ids.begin(), it, *it) != it)
-            throw runtime_error("重复的配置项：" + *it);
+            throw runtime_error(tr("重复的配置项：", "Duplicate configuration item: ") + *it);
         std::cout << "  + " << (out / resource(*it, scripts).exported()).string() << '\n';
     }
     if (dry)
@@ -436,9 +534,10 @@ void download(const System &s, Strings ids, fs::path out, bool dry, bool scripts
     for (auto &id : ids)
         prepare(s, stage.path, resource(id, scripts));
     if (syscall(SYS_renameat2, AT_FDCWD, stage.path.c_str(), AT_FDCWD, out.c_str(), 1))
-        throw runtime_error("无法创建导出目录");
+        throw runtime_error(tr("无法创建导出目录", "Cannot create export directory"));
     stage.keep = true;
-    progress(scripts ? "脚本已导出，未安装依赖或修改 PATH。" : "个人配置已导出，未切换当前配置。");
+    progress(scripts ? tr("脚本已导出，未安装依赖或修改 PATH。", "Scripts exported. No dependencies were installed and PATH is unchanged.")
+                     : tr("个人配置已导出，未切换当前配置。", "Personal configuration exported. The active configuration is unchanged."));
 }
 void configure(const System &s, const PlanInput &m, const std::vector<fs::path> &dest) {
     Temp stage(s.data);
@@ -465,7 +564,7 @@ void configure(const System &s, const PlanInput &m, const std::vector<fs::path> 
     }
     auto id = apply(s, entries, m.mode);
     if (id.empty()) {
-        progress("配置无变化，未创建备份。");
+        progress(tr("配置无变化，未创建备份。", "Configuration unchanged. No backup created."));
         return;
     }
     if (m.mode == "link")
@@ -473,6 +572,6 @@ void configure(const System &s, const PlanInput &m, const std::vector<fs::path> 
             if (fs::is_symlink(e.target) && fs::read_symlink(e.target) == e.source &&
                 overlap(stage.path, e.source))
                 stage.keep = true;
-    progress("恢复命令：starlight restore " + id);
+    progress(tr("恢复命令：starlight restore ", "Restore command: starlight restore ") + id);
 }
 } // namespace sl

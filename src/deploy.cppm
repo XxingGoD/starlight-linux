@@ -21,16 +21,17 @@ module;
 
 export module starlight.deploy;
 import starlight.core;
+import starlight.locale;
 import nlohmann.json;
 
 namespace sl::deploy_detail {
 using json = nlohmann::json;
 using std::runtime_error;
-using Paths = std::vector<fs::path>;
+export using Paths = std::vector<fs::path>;
 constexpr auto active = "manifest.json";
 constexpr auto permissions = fs::perms::owner_all | fs::perms::group_all | fs::perms::others_all;
 
-bool valid_path(const fs::path &path) {
+export bool valid_path(const fs::path &path) {
     const auto &text = path.native();
     if (!path.is_absolute() || !path.has_filename() || text.contains('\0') ||
         text != path.lexically_normal().native())
@@ -48,11 +49,11 @@ bool valid_path(const fs::path &path) {
 
 void make_dir(const fs::path &path) {
     if (::mkdir(path.c_str(), 0700) != 0)
-        throw fs::filesystem_error("创建目录失败", path, {errno, std::generic_category()});
+        throw fs::filesystem_error(tr("创建目录失败", "Failed to create directory"), path, {errno, std::generic_category()});
 }
 
 // Inspect each component without following links. With no journal, only probe.
-bool directory(const fs::path &path, Paths *created = nullptr) {
+export bool directory(const fs::path &path, Paths *created = nullptr) {
     fs::path part = "/";
     for (const auto &name : path.relative_path()) {
         part /= name;
@@ -63,7 +64,7 @@ bool directory(const fs::path &path, Paths *created = nullptr) {
             make_dir(part);
             created->push_back(part);
         } else if (!fs::is_directory(status)) {
-            throw runtime_error("路径不是目录或含有符号链接：" + part.string());
+            throw runtime_error(tr("路径不是目录或含有符号链接：", "Path is not a directory or contains a symlink: ") + part.string());
         }
     }
     return true;
@@ -71,28 +72,30 @@ bool directory(const fs::path &path, Paths *created = nullptr) {
 
 fs::path backup_root(const System &sys) {
     if (!valid_path(sys.state))
-        throw runtime_error("状态目录无效：" + sys.state.string());
+        throw runtime_error(tr("状态目录无效：", "Invalid state directory: ") + sys.state.string());
     return sys.state / "backups";
 }
 
-struct Record {
+export struct Record {
     fs::path target, original;
+    Strings files; // Relative regular files present at deployment, never later additions.
 };
 
 template <class T> void check_targets(const System &sys, const std::vector<T> &entries) {
     for (size_t i = 0; i < entries.size(); ++i) {
         const auto &target = entries[i].target;
         if (!valid_path(target) || overlap(sys.state, target))
-            throw runtime_error("目标路径无效或与状态目录重叠：" + target.string());
+            throw runtime_error(tr("目标路径无效或与状态目录重叠：", "Target path is invalid or overlaps the state directory: ") +
+                                target.string());
         for (size_t j = 0; j < i; ++j)
             if (overlap(entries[j].target, target))
-                throw runtime_error("部署目标重叠：" + entries[j].target.string() + " 和 " +
-                                    target.string());
+                throw runtime_error(tr("部署目标重叠：", "Overlapping deployment targets: ") + entries[j].target.string() +
+                                    tr(" 和 ", " and ") + target.string());
         directory(target.parent_path());
     }
 }
 
-std::string new_id() {
+export std::string new_id() {
     using namespace std::chrono;
     const auto now = system_clock::now();
     const auto seconds_part = floor<seconds>(now);
@@ -100,13 +103,13 @@ std::string new_id() {
     std::tm utc{};
     char text[27];
     if (!::gmtime_r(&timestamp, &utc) || !std::strftime(text, sizeof text, "%Y%m%dT%H%M%S", &utc))
-        throw runtime_error("无法生成备份时间");
+        throw runtime_error(tr("无法生成备份时间", "Cannot generate backup timestamp"));
     std::snprintf(text + 15, sizeof text - 15, ".%09dZ",
                   int(duration_cast<nanoseconds>(now - seconds_part).count()));
     return text;
 }
 
-bool valid_id(std::string_view id) {
+export bool valid_id(std::string_view id) {
     using namespace std::chrono;
     if (id.size() != 26 || id[8] != 'T' || id[15] != '.' || id[25] != 'Z')
         return false;
@@ -118,25 +121,26 @@ bool valid_id(std::string_view id) {
     return date.ok() && pair(9) < 24 && pair(11) < 60 && pair(13) < 60;
 }
 
-bool same_file(const fs::path &a, const fs::path &b) {
+export bool same_file(const fs::path &a, const fs::path &b) {
     if (fs::file_size(a) != fs::file_size(b))
         return false;
     std::ifstream x(a, std::ios::binary), y(b, std::ios::binary);
     if (!x || !y)
-        throw runtime_error("无法打开配置文件：" + (!x ? a : b).string());
+        throw runtime_error(tr("无法打开配置文件：", "Cannot open configuration file: ") + (!x ? a : b).string());
     char left[32768], right[32768];
     do {
         x.read(left, sizeof left);
         y.read(right, sizeof right);
         if (x.bad() || y.bad())
-            throw runtime_error("比较配置文件失败：" + a.string() + " 和 " + b.string());
+            throw runtime_error(tr("比较配置文件失败：", "Cannot compare configuration files: ") + a.string() +
+                                tr(" 和 ", " and ") + b.string());
         if (x.gcount() != y.gcount() || std::memcmp(left, right, x.gcount()))
             return false;
     } while (!x.eof());
     return y.eof();
 }
 
-bool same_tree(const fs::path &a, const fs::path &b, fs::file_status x, fs::file_status y) {
+export bool same_tree(const fs::path &a, const fs::path &b, fs::file_status x, fs::file_status y) {
     if (x.type() != y.type() || (x.permissions() & permissions) != (y.permissions() & permissions))
         return false;
     if (fs::is_symlink(x))
@@ -169,15 +173,34 @@ void copy_tree(const fs::path &from, const fs::path &to) {
     } else if (fs::is_regular_file(status)) {
         fs::copy_file(from, to);
     } else {
-        throw runtime_error("无法复制特殊文件：" + from.string());
+        throw runtime_error(tr("无法复制特殊文件：", "Cannot copy special file: ") + from.string());
     }
     fs::permissions(to, status.permissions() & permissions);
+}
+
+export bool private_render(const System &sys, const fs::path &path) {
+    if (sys.data.empty() || !valid_path(path))
+        return false;
+    auto rel = path.lexically_relative(sys.data);
+    if (!rel.has_parent_path())
+        return false;
+    const auto &dir = *rel.begin();
+    if (!dir.native().starts_with(".starlight-") || dir.native().size() != 17)
+        return false;
+    try {
+        if (!directory(path.parent_path()))
+            return false;
+        auto status = fs::symlink_status(path);
+        return fs::is_regular_file(status) || fs::is_directory(status);
+    } catch (const runtime_error &) {
+        return false;
+    }
 }
 
 bool matches(const System &sys, const Entry &e, bool link) {
     auto source = fs::symlink_status(e.source);
     if (!fs::is_regular_file(source) && !fs::is_directory(source))
-        throw runtime_error("源必须是普通文件或目录：" + e.source.string());
+        throw runtime_error(tr("源必须是普通文件或目录：", "Source must be a regular file or directory: ") + e.source.string());
     auto dest = fs::symlink_status(e.target);
     if (!link)
         return same_tree(e.source, e.target, source, dest);
@@ -189,12 +212,15 @@ bool matches(const System &sys, const Entry &e, bool link) {
     if (old.native() == e.source.native())
         return true;
     // Compare only private renderings. Never dereference an arbitrary destination link.
-    if (sys.data.empty() || !e.source.native().starts_with(sys.data.native() + "/") ||
-        !old.native().starts_with(sys.data.native() + "/") || !valid_path(old))
+    if (!private_render(sys, old) || !private_render(sys, e.source))
+        return false;
+    auto relative = [&](const fs::path &path) {
+        auto rel = path.lexically_relative(sys.data);
+        return rel.lexically_relative(*rel.begin());
+    };
+    if (relative(old) != relative(e.source))
         return false;
     try {
-        if (fs::canonical(old).native() != old.native())
-            return false;
         return same_tree(e.source, old, source, fs::symlink_status(old));
     } catch (const runtime_error &) {
         return false;
@@ -207,23 +233,24 @@ struct Parent {
     int fd;
     explicit Parent(const fs::path &path) {
         if (!directory(path))
-            throw runtime_error("目录不存在：" + path.string());
+            throw runtime_error(tr("目录不存在：", "Directory does not exist: ") + path.string());
         fd = ::open(path.c_str(), O_PATH | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
         if (fd < 0)
-            throw fs::filesystem_error("打开目录失败", path, {errno, std::generic_category()});
+            throw fs::filesystem_error(tr("打开目录失败", "Failed to open directory"), path, {errno, std::generic_category()});
     }
     Parent(const Parent &) = delete;
     ~Parent() { ::close(fd); }
 };
 
-void move_exclusive(const fs::path &from, const fs::path &to) {
+export void move_exclusive(const fs::path &from, const fs::path &to) {
     Parent src(from.parent_path()), dst(to.parent_path());
     constexpr unsigned no_replace = 1; // Linux RENAME_NOREPLACE, also on musl
     if (::syscall(SYS_renameat2, src.fd, from.filename().c_str(), dst.fd, to.filename().c_str(),
                   no_replace) != 0) {
         const auto ec = std::error_code(errno, std::generic_category());
-        throw fs::filesystem_error(ec.value() == EEXIST ? "拒绝覆盖已存在的路径" : "移动配置失败", from,
-                                   to, ec);
+        throw fs::filesystem_error(ec.value() == EEXIST ? tr("拒绝覆盖已存在的路径", "Refusing to overwrite an existing path")
+                                                        : tr("移动配置失败", "Failed to move configuration"),
+                                   from, to, ec);
     }
 }
 
@@ -257,13 +284,14 @@ struct Transaction {
             try {
                 move_exclusive(it->second, it->first);
             } catch (const std::exception &error) {
-                message += "\n回滚失败，备份目录 " + dir.string() + "：" + error.what();
+                message += tr("\n回滚失败，备份目录 ", "\nRollback failed. Backup directory: ") + dir.string() +
+                           tr("：", ": ") + error.what();
             }
         }
         clean_stages();
         for (auto it = parents.rbegin(); it != parents.rend(); ++it)
             if (::rmdir(it->c_str()) != 0)
-                message += "\n无法移除新建目录：" + it->string();
+                message += tr("\n无法移除新建目录：", "\nCannot remove newly created directory: ") + it->string();
         if (installing)
             ::rmdir(dir.c_str()); // Preserve nonempty backups on failure.
         throw runtime_error(message);
@@ -281,7 +309,7 @@ struct Transaction {
         if (!fs::exists(status))
             return {};
         if (!fs::is_directory(status) && !fs::is_regular_file(status) && !fs::is_symlink(status))
-            throw runtime_error("拒绝替换特殊文件：" + target.string());
+            throw runtime_error(tr("拒绝替换特殊文件：", "Refusing to replace special file: ") + target.string());
         auto [path, local] = locations(target, kind, i);
         try {
             move(target, path);
@@ -302,7 +330,8 @@ struct Transaction {
             directory(parent, &parents);
             auto temp = (parent / ".starlight-linux-XXXXXX").string();
             if (!::mkdtemp(temp.data()))
-                throw fs::filesystem_error("创建暂存目录失败", parent, {errno, std::generic_category()});
+                throw fs::filesystem_error(tr("创建暂存目录失败", "Failed to create staging directory"), parent,
+                                           {errno, std::generic_category()});
             auto next = stages.emplace_back(std::move(temp)) / "next";
             if (link)
                 fs::create_symlink(e.source, next);
@@ -314,6 +343,14 @@ struct Transaction {
             const auto &target = entries[i].target;
             auto original = stash(target, "original", i);
             json record{{"target", target.native()}};
+            const auto &source = entries[i].source;
+            if (fs::is_directory(fs::symlink_status(source))) {
+                auto files = json::array();
+                for (const auto &child : fs::recursive_directory_iterator(source))
+                    if (fs::is_regular_file(child.symlink_status()))
+                        files.push_back(child.path().lexically_relative(source).string());
+                record["files"] = std::move(files);
+            }
             if (!original.empty())
                 record["original"] = original.native();
             records.push_back(std::move(record));
@@ -332,9 +369,9 @@ struct Transaction {
                 continue;
             auto [path, local] = locations(r.target, "original", i);
             if (r.original.native() != path.native() && r.original.native() != local.native())
-                throw runtime_error("备份清单中的原件路径无效：" + r.original.string());
+                throw runtime_error(tr("备份清单中的原件路径无效：", "Invalid original path in backup manifest: ") + r.original.string());
             if (!exists_any(r.original))
-                throw runtime_error("备份原件不存在：" + r.original.string());
+                throw runtime_error(tr("备份原件不存在：", "Original file missing from backup: ") + r.original.string());
         }
         for (size_t i = 0; i < records.size(); ++i) {
             const auto &r = records[i];
@@ -348,20 +385,21 @@ struct Transaction {
     }
 };
 
-std::vector<Record> read_manifest(const fs::path &path) {
+export std::vector<Record> read_manifest(const fs::path &path) {
     if (!fs::is_regular_file(fs::symlink_status(path)))
-        throw runtime_error("备份清单不是普通文件：" + path.string());
+        throw runtime_error(tr("备份清单不是普通文件：", "Backup manifest is not a regular file: ") + path.string());
     std::vector<Record> records;
     try {
         auto data = json::parse(read_file(path));
         if (!data.is_array() || data.empty())
-            throw runtime_error("备份清单为空或格式无效");
+            throw runtime_error(tr("备份清单为空或格式无效", "Backup manifest is empty or malformed"));
         records.reserve(data.size());
         for (const auto &record : data)
             records.push_back(
-                {record.at("target").get<std::string>(), record.value("original", std::string{})});
+                {record.at("target").get<std::string>(), record.value("original", std::string{}),
+                 record.value("files", Strings{})});
     } catch (const json::exception &e) {
-        throw runtime_error(std::string("备份清单无效：") + e.what());
+        throw runtime_error(std::string(tr("备份清单无效：", "Invalid backup manifest: ")) + e.what());
     }
     return records;
 }
@@ -371,19 +409,20 @@ export namespace sl {
 std::string apply(const System &sys, const std::vector<Entry> &entries, const std::string &mode) {
     using namespace deploy_detail;
     if (mode != "link" && mode != "copy")
-        throw runtime_error("部署模式必须是 link 或 copy：" + mode);
+        throw runtime_error(tr("部署模式必须是 link 或 copy：", "Deployment mode must be link or copy: ") + mode);
     const auto root = backup_root(sys);
     check_targets(sys, entries);
     std::vector<Entry> changes;
     for (const auto &e : entries) {
         if (!valid_path(e.source))
-            throw runtime_error("源路径无效：" + e.source.string());
+            throw runtime_error(tr("源路径无效：", "Invalid source path: ") + e.source.string());
         Entry resolved{fs::canonical(e.source), e.target};
         if (resolved.source == "/" || overlap(resolved.source, root))
-            throw runtime_error("源路径与备份目录重叠：" + resolved.source.string());
+            throw runtime_error(tr("源路径与备份目录重叠：", "Source path overlaps the backup directory: ") + resolved.source.string());
         for (const auto &t : entries)
             if (overlap(t.target, e.source) || overlap(t.target, resolved.source))
-                throw runtime_error("源与目标重叠：" + e.source.string() + " 和 " + t.target.string());
+                throw runtime_error(tr("源与目标重叠：", "Source and target overlap: ") + e.source.string() +
+                                    tr(" 和 ", " and ") + t.target.string());
         if (!matches(sys, resolved, mode == "link"))
             changes.push_back(std::move(resolved));
     }
@@ -424,14 +463,14 @@ void restore(const System &sys, const std::string &id) {
     if (id == "latest") {
         auto ids = backups(sys);
         if (ids.empty())
-            throw runtime_error("没有可恢复的备份");
+            throw runtime_error(tr("没有可恢复的备份", "No backups available to restore"));
         return restore(sys, ids.front());
     }
     if (!valid_id(id))
-        throw runtime_error("备份 ID 无效：" + id);
+        throw runtime_error(tr("备份 ID 无效：", "Invalid backup ID: ") + id);
     Transaction tx(root / id);
     if (!directory(tx.dir))
-        throw runtime_error("备份目录不存在：" + tx.dir.string());
+        throw runtime_error(tr("备份目录不存在：", "Backup directory does not exist: ") + tx.dir.string());
     auto records = read_manifest(tx.dir / active);
     check_targets(sys, records);
     try {

@@ -1,6 +1,6 @@
 [package]
 name = "starlight"
-version = "0.5.6"
+version = "1.0.0"
 description = "Linux terminal installer and recoverable dotfiles"
 
 [toolchain]

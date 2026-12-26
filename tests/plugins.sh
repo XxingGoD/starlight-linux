@@ -24,6 +24,11 @@ reject search '以树形结构展示目录和文件'
 [[ ! -e $XDG_CONFIG_HOME && ! -e $XDG_STATE_HOME ]]
 
 run plugin spec >spec.txt
+run --lang en plugin spec >spec-en.txt
+for file in spec.txt spec-en.txt; do
+    grep -Fq '1.x' "$file"
+    grep -Fq 'spec = 1' "$file"
+done
 for key in 'spec = 1' display_name category_name version author license status indexes.toml sha256; do
     grep -Fq "$key" spec.txt
 done

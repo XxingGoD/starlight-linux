@@ -17,15 +17,19 @@ module;
 #include <unistd.h>
 #include <vector>
 export module starlight.core;
+import starlight.locale;
 
 export namespace sl {
 namespace fs = std::filesystem;
 using Strings = std::vector<std::string>;
+inline constexpr std::string_view version = "1.0.0";
 using std::runtime_error;
 struct System {
     std::string distro, name, arch, manager, session;
     fs::path home, config, state, data, bin;
-    std::string description() const { return name + " · " + arch + " · " + manager + " · " + session; }
+    std::string description() const {
+        return name + " · " + arch + " · " + (manager == "仅配置" && english() ? "config only" : manager) + " · " + session;
+    }
 };
 struct Entry {
     fs::path source, target;
@@ -51,7 +55,7 @@ bool overlap(const fs::path &a, const fs::path &b) {
 std::string read_file(const fs::path &p) {
     std::ifstream in(p, std::ios::binary);
     if (!in)
-        throw runtime_error("无法读取：" + p.string());
+        throw runtime_error(tr("无法读取：", "Cannot read: ") + p.string());
     in.exceptions(std::ios::badbit);
     return {std::istreambuf_iterator<char>(in), {}};
 }
@@ -59,19 +63,19 @@ void write_file(const fs::path &p, std::string_view data, int mode = 0600) {
     fs::create_directories(p.parent_path());
     int fd = open(p.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, mode);
     if (fd < 0)
-        throw runtime_error("不能创建或覆盖：" + p.string());
+        throw runtime_error(tr("不能创建或覆盖：", "Cannot create or overwrite: ") + p.string());
     while (!data.empty()) {
         auto n = write(fd, data.data(), data.size());
         if (n < 0 && errno == EINTR)
             continue;
         if (n <= 0) {
             close(fd);
-            throw runtime_error("写入失败：" + p.string());
+            throw runtime_error(tr("写入失败：", "Write failed: ") + p.string());
         }
         data.remove_prefix(n);
     }
     if (close(fd))
-        throw runtime_error("写入失败：" + p.string());
+        throw runtime_error(tr("写入失败：", "Write failed: ") + p.string());
 }
 struct Temp {
     fs::path path;
@@ -80,7 +84,7 @@ struct Temp {
         fs::create_directories(parent);
         auto p = (parent / ".starlight-XXXXXX").string();
         if (!mkdtemp(p.data()))
-            throw runtime_error("创建临时目录失败：" + p);
+            throw runtime_error(tr("创建临时目录失败：", "Cannot create temporary directory: ") + p);
         path = p;
     }
     Temp(const Temp &) = delete;
@@ -99,7 +103,7 @@ struct Lock {
         if (fd < 0 || flock(fd, LOCK_EX | LOCK_NB)) {
             if (fd >= 0)
                 close(fd);
-            throw runtime_error("无法获取安装锁：" + p.string());
+            throw runtime_error(tr("无法获取安装锁：", "Cannot acquire installation lock: ") + p.string());
         }
     }
     Lock(const Lock &) = delete;
@@ -109,7 +113,7 @@ std::string_view asset(std::string_view name) {
     for (auto [n, data] : resources())
         if (n == name)
             return data;
-    throw runtime_error("缺少内嵌资源：" + std::string(name));
+    throw runtime_error(tr("缺少内嵌资源：", "Missing embedded resource: ") + std::string(name));
 }
 auto all_assets() { return resources(); }
 fs::path executable(std::string_view name) {
@@ -130,13 +134,13 @@ bool confirm(bool yes) {
     if (yes)
         return true;
     if (!interactive())
-        throw runtime_error("非交互运行请先 --dry-run，确认后添加 --yes");
-    std::cout << "\n  执行上述操作？ [y/N] ";
+        throw runtime_error(tr("非交互运行请先 --dry-run，确认后添加 --yes", "For non-interactive use, review --dry-run first, then add --yes"));
+    std::cout << tr("\n  执行上述操作？ [y/N] ", "\n  Proceed with these changes? [y/N] ");
     std::string a;
     getline(std::cin, a);
     if (a == "y" || a == "Y" || a == "yes" || a == "是")
         return true;
-    std::cout << "  已取消。\n";
+    std::cout << tr("  已取消。\n", "  Canceled.\n");
     return false;
 }
 bool color() { return !getenv("NO_COLOR") && env("TERM") != "dumb" && isatty(1); }
@@ -158,7 +162,7 @@ std::string banner(int w, bool colored) {
 }
 void progress(const std::string &s) { std::cout << "  · " << s << std::endl; }
 void meter(size_t done, size_t total, const std::string &label) {
-    if (color() && total) {
+    if (color() && total && (env("TERM").contains("256color") || !env("COLORTERM").empty())) {
         int pct = done * 100 / total;
         std::cout << "  ";
         for (int i = 0; i < 24; i++)
@@ -172,13 +176,13 @@ System detect() {
     System s;
     s.home = env("HOME");
     if (!s.home.is_absolute())
-        throw runtime_error("HOME 必须是绝对路径");
+        throw runtime_error(tr("HOME 必须是绝对路径", "HOME must be an absolute path"));
     auto dir = [&](const char *k, const char *def) {
         fs::path p = env(k);
         if (p.empty())
             p = s.home / def;
         if (!p.is_absolute())
-            throw runtime_error(std::string(k) + " 必须是绝对路径");
+            throw runtime_error(std::string(k) + tr(" 必须是绝对路径", " must be an absolute path"));
         return p.lexically_normal();
     };
     s.config = dir("XDG_CONFIG_HOME", ".config");
@@ -186,7 +190,7 @@ System detect() {
     s.state = dir("XDG_STATE_HOME", ".local/state") / "starlight";
     s.data = dir("XDG_DATA_HOME", ".local/share") / "starlight";
     if (s.bin.string().contains(':'))
-        throw runtime_error("命令目录不能包含冒号");
+        throw runtime_error(tr("命令目录不能包含冒号", "The command directory cannot contain a colon"));
     std::ifstream os(fs::exists("/etc/os-release") ? "/etc/os-release" : "/usr/lib/os-release");
     for (std::string line; getline(os, line);) {
         auto n = line.find('=');
@@ -228,14 +232,14 @@ int run(const Strings &args, bool quiet = false, std::string *output = nullptr, 
     argv.push_back(nullptr);
     int pipefd[2];
     if (output && pipe2(pipefd, O_CLOEXEC))
-        throw runtime_error("管道创建失败");
+        throw runtime_error(tr("管道创建失败", "Cannot create pipe"));
     pid_t pid = fork();
     if (pid < 0) {
         if (output) {
             close(pipefd[0]);
             close(pipefd[1]);
         }
-        throw runtime_error("启动进程失败");
+        throw runtime_error(tr("启动进程失败", "Cannot start process"));
     }
     if (!pid) {
         if (input >= 0 && dup2(input, STDIN_FILENO) < 0)
@@ -270,7 +274,7 @@ int run(const Strings &args, bool quiet = false, std::string *output = nullptr, 
     int st;
     while (waitpid(pid, &st, 0) < 0)
         if (errno != EINTR)
-            throw runtime_error("无法获取子进程状态");
+            throw runtime_error(tr("无法获取子进程状态", "Cannot read child status"));
     return WIFEXITED(st) ? WEXITSTATUS(st) : 128 + WTERMSIG(st);
 }
 std::string capture(const Strings &a) {
@@ -281,6 +285,6 @@ std::string capture(const Strings &a) {
 }
 void checked(const Strings &a) {
     if (int rc = run(a))
-        throw runtime_error(a.front() + " 执行失败：" + std::to_string(rc));
+        throw runtime_error(a.front() + tr(" 执行失败：", " failed: ") + std::to_string(rc));
 }
 } // namespace sl

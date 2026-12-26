@@ -1,0 +1,140 @@
+name: Candidate
+on:
+  pull_request:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build dependencies on the disposable runner
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends llvm qemu-user shellcheck bat chafa ffmpeg ffmpegthumbnailer file mediainfo poppler-utils unzip python3-venv
+          python3 -m venv "$RUNNER_TEMP/build-env"
+          echo 'mcpp-bin==2026.12.20.2 --hash=sha256:7415a555559128b8c3426a8da21f8afeed15e486c212b106d24995136816839e' > "$RUNNER_TEMP/build.txt"
+          "$RUNNER_TEMP/build-env/bin/pip" install --require-hashes --only-binary=:all: -r "$RUNNER_TEMP/build.txt"
+          echo "$RUNNER_TEMP/build-env/bin" >> "$GITHUB_PATH"
+      - name: Build, boot and compare AMD64 and ARM64 exports
+        run: bash tools/release.sh -j 3
+      - name: Offline CLI, recovery, media, ShellCheck and real PTYs
+        run: bash tools/regression.sh dist
+      - name: Installer integrity, replay and rollback
+        run: bash tests/installer.sh dist
+      - uses: actions/checkout@v4
+        with:
+          ref: af9fea038e9432bb9294dee7dc68e2826b45f47e # v0.5.6
+          path: legacy
+          persist-credentials: false
+      - name: Upgrade from the previous stable CLI and recover the original state
+        run: |
+          (cd legacy && mcpp build --locked --release --target x86_64-linux-musl -j 3 && cp "$(python3 tools/artifact.py)" ../previous)
+          bash tests/upgrade.sh dist ./previous
+      - uses: actions/checkout@v4
+        with:
+          ref: v0.9.0-dev
+          path: legacy-dev
+          persist-credentials: false
+      - name: Upgrade from the v0.9 development line and recover the original state
+        run: |
+          (cd legacy-dev && mcpp build --locked --release --target x86_64-linux-musl -j 3 && cp "$(python3 tools/artifact.py)" ../previous-dev)
+          bash tests/upgrade.sh dist ./previous-dev
+      - name: Record graphical VM status separately
+        if: always()
+        run: |
+          {
+            echo '### Graphical VM acceptance'
+            echo 'Not run here. CLI and container jobs do not attest to a graphical login. Record per-build VM evidence in release review.'
+            echo '| Candidate phase | Result |'
+            echo '|---|---|'
+            echo '| Build + AMD64/ARM64 + CLI regression + installer + 0.5.6/0.9 upgrade | ${{ job.status }} |'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: candidate-${{ github.sha }}
+          if-no-files-found: error
+          path: |
+            dist/starlight-linux-amd64
+            dist/starlight-linux-arm64
+            dist/starlight-configs.tar.gz
+            dist/starlight-scripts.tar.gz
+            dist/install.sh
+            dist/SHA256SUMS
+
+  distro:
+    needs: candidate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: arch, image: 'archlinux:base'}
+          - {name: debian, image: 'debian:13-slim'}
+          - {name: ubuntu24, image: 'ubuntu:24.04'}
+          - {name: ubuntu26, image: 'ubuntu:26.04'}
+          - {name: fedora, image: 'registry.fedoraproject.org/fedora:44'}
+    env:
+      DISTRO: ${{ matrix.name }}
+      IMAGE: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: candidate-${{ github.sha }}
+          path: dist
+      - name: Prepare read-only guest inputs
+        id: guest
+        run: |
+          (cd dist && sha256sum -c SHA256SUMS)
+          mkdir guest
+          install -m 755 dist/starlight-linux-amd64 guest/starlight
+          tar -xOzf dist/starlight-scripts.tar.gz starlight-scripts/timer >guest/timer
+          cp tests/distro.sh guest/
+          docker pull "$IMAGE"
+      - name: Read-only plan in a clean guest
+        id: plan
+        run: docker run --rm --network none -v "$PWD/guest:/sl-ci:ro" "$IMAGE" /bin/bash /sl-ci/distro.sh "$DISTRO" plan
+      - name: Prepare the offline Fedora repository
+        id: rpm
+        if: "!cancelled() && steps.guest.outcome == 'success' && matrix.name == 'fedora'"
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends rpm
+          python3 -m venv "$RUNNER_TEMP/repo-env"
+          echo 'createrepo-c==1.2.6 --hash=sha256:340f70ebf2c19f20c05c60fa2c8abdf05db5443278e4a4b5dbdfe4543df8adf4' > "$RUNNER_TEMP/repo.txt"
+          "$RUNNER_TEMP/repo-env/bin/pip" install --require-hashes --only-binary=:all: -r "$RUNNER_TEMP/repo.txt"
+          PATH="$RUNNER_TEMP/repo-env/bin:$PATH" bash tests/rpm-fixture.sh guest
+      - name: Real native transaction and idempotence in another clean guest
+        id: install
+        if: "!cancelled() && steps.guest.outcome == 'success' && (matrix.name != 'fedora' || steps.rpm.outcome == 'success')"
+        run: docker run --rm --network none -v "$PWD/guest:/sl-ci:ro" "$IMAGE" /bin/bash /sl-ci/distro.sh "$DISTRO" install
+      - name: Record each phase, including failures and skips
+        if: always()
+        env:
+          PLAN: ${{ steps.plan.outcome }}
+          INSTALL: ${{ steps.install.outcome }}
+        run: |
+          {
+            echo '| Linux image | Plan | Native install + replay |'
+            echo '|---|---|---|'
+            echo "| $IMAGE | ${PLAN:-not run} | ${INSTALL:-not run} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Record graphical VM status as distinct from CLI/distro checks
+        if: always()
+        run: |
+          {
+            echo '### Graphical VM acceptance'
+            echo 'Not executed in this matrix job; CLI and container checks do not attest to a graphical login.'
+          } >> "$GITHUB_STEP_SUMMARY"
