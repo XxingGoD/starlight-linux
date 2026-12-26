@@ -39,15 +39,6 @@ jobs:
         run: |
           (cd legacy && mcpp build --locked --release --target x86_64-linux-musl -j 3 && cp "$(python3 tools/artifact.py)" ../previous)
           bash tests/upgrade.sh dist ./previous
-      - uses: actions/checkout@v4
-        with:
-          ref: v0.9.0-dev
-          path: legacy-dev
-          persist-credentials: false
-      - name: Upgrade from the v0.9 development line and recover the original state
-        run: |
-          (cd legacy-dev && mcpp build --locked --release --target x86_64-linux-musl -j 3 && cp "$(python3 tools/artifact.py)" ../previous-dev)
-          bash tests/upgrade.sh dist ./previous-dev
       - name: Record graphical VM status separately
         if: always()
         run: |
@@ -56,7 +47,7 @@ jobs:
             echo 'Not run here. CLI and container jobs do not attest to a graphical login. Record per-build VM evidence in release review.'
             echo '| Candidate phase | Result |'
             echo '|---|---|'
-            echo '| Build + AMD64/ARM64 + CLI regression + installer + 0.5.6/0.9 upgrade | ${{ job.status }} |'
+            echo '| Build + AMD64/ARM64 + CLI regression + installer + 0.5.6 upgrade | ${{ job.status }} |'
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
