@@ -31,6 +31,10 @@ for arch in amd64 arm64; do
     actual=$(cli --version)
     [[ $actual == "starlight $version" ]] || { echo "$arch: unexpected version $actual" >&2; exit 1; }
     echo "$arch: booted $actual"
+    # Native runtime identity changes per machine; exported bytes must not carry it.
+    cli download yazi -o "$dir/yazi-only"
+    grep -Fq '/run/user/*/gvfs/' "$dir/yazi-only/yazi/yazi.toml"
+    if grep -Eq '/run/user/[0-9]+/' "$dir/yazi-only/yazi/yazi.toml"; then exit 1; fi
     # A configuration-only lock has no native package or architecture binding.
     if [[ $arch == amd64 ]]; then
         cli export-env --configs vim,btop -o "$work/env" --lock "$work/env.lock" -y

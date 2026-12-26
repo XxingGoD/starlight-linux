@@ -83,6 +83,7 @@ grep -Fq 'libc-tool' out
 "$sl" plan burpsuite --dry-run >out
 grep -Fq '本地 CtfTools/BurpSuitePro' out
 "$sl" download -o config-pack
+grep -Fq '/run/user/*/gvfs/' config-pack/yazi/yazi.toml
 "$sl" download --scripts -o script-pack
 [[ -f config-pack/pwn/exp.py && -f config-pack/.idapro/plugins/locate_danger.py ]]
 [[ -f config-pack/.pwncli.conf ]]

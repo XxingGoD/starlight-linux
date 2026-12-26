@@ -53,6 +53,8 @@ run download "${all[@]}" -o export/
 reject download -o export
 run download neovim yazi -o selected
 [[ ! -e selected/starship.toml && -x selected/nvim/scripts/install.sh ]]
+grep -Fq '/run/user/*/gvfs/' export/yazi/yazi.toml
+if grep -Eq '/run/user/[0-9]+/' export/yazi/yazi.toml; then exit 1; fi
 diff -r selected/yazi export/yazi
 python3 - <<'PY'
 import pathlib, tomllib

@@ -22,14 +22,14 @@ prepend_rules = [{ url = "*.md", use = ["typora", "edit"] }]
 {{end}}
 [plugin]
 prepend_preloaders = [
-  { url = "/run/user/{{.UID}}/gvfs/**/*", run = "noop" },
+  { url = "/run/user/*/gvfs/**/*", run = "noop" },
   { url = "/run/media/*/**/*", run = "noop" },
 {{if installed "mediainfo"}}  { mime = "{audio,video,image}/*", run = "mediainfo" },
 {{end}}{{if installed "duckdb"}}  { url = "*.{csv,tsv,json,parquet,xlsx}", run = "duckdb" },
 {{end}}]
 prepend_previewers = [
   { url = "*/", run = "folder" },
-  { url = "/run/user/{{.UID}}/gvfs/**/*", run = "noop" },
+  { url = "/run/user/*/gvfs/**/*", run = "noop" },
   { url = "/run/media/*/**/*", run = "noop" },
 {{if installed "mediainfo"}}  { mime = "{audio,video,image}/*", run = "mediainfo" },
 {{end}}{{if installed "duckdb"}}  { url = "*.{csv,tsv,json,parquet,xlsx,db,duckdb}", run = "duckdb" },
