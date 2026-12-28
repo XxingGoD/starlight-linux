@@ -208,7 +208,7 @@ std::string startup(DesktopPlan &p, bool niri) {
         launch("fcitx5");
     }
     if (p.options.dms) {
-        p.need("dms");
+        p.need("dms", {}, {}, "dms");
         p.notes.emplace_back(tr("DMS：登录时复用已有服务或启动状态栏、锁屏、通知和控制中心；请勿另启通知守护程序。",
                                 "DMS: At login, reuse the existing service or start the status bar, lock screen, notifications and control center. Do not start another notification daemon."));
         launch("dms");
@@ -248,7 +248,7 @@ void compositor_plan(DesktopPlan &p) {
     using namespace compositor_detail;
     const bool niri = p.options.id == "niri";
     p.need("kitty", "kitty", "kitty", "kitty");
-    p.need("satty", "satty");
+    p.need("satty", "satty", {}, "satty");
     p.need("wl-copy", "wl-clipboard", "wl-clipboard", "wl-clipboard");
     p.need("wl-paste", "wl-clipboard", "wl-clipboard", "wl-clipboard");
     if (p.options.orbit)

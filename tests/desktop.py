@@ -2,6 +2,7 @@
 """Desktop selection and rollback. No user session, real package manager or bus."""
 import os
 from pathlib import Path
+import platform
 import pty
 import subprocess
 import sys
@@ -52,6 +53,15 @@ with tempfile.TemporaryDirectory() as tmp:
             assert '无新增依赖' in text and 'kitty' not in text, text
         else:
             assert '待安装' in text and '阻塞项' in text, text
+    if platform.freedesktop_os_release()['ID'] == 'fedora':
+        args = ('niri', '--dms', '--dry-run', '--with-deps')
+        missing = run(*args)
+        assert 'duxlabs/dms' in missing and 'mineiro/hyprland' in missing, missing
+        command('dnf', 'test "$1" = --cacheonly && case "$5" in niri|satty|dms) exit 0;; *) exit 1;; esac')
+        available = run(*args)
+        for pkg in ('dms', 'satty'):
+            assert f'待安装 dnf {pkg}' in available, available
+        assert 'copr' not in available.lower(), available
     run('none', '-y')
     run('none', '--chinese', '-y', fail=True)
     run('sway', '--experimental', fail=True)
