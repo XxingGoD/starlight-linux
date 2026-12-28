@@ -5,6 +5,7 @@
 | 要做什么 | 从哪里开始 |
 | --- | --- |
 | 首次安装、升级或回退命令行程序 | [离线安装与升级](#离线安装与升级) |
+| 部署 Niri + DMS 桌面 | [Niri 与 DMS](#niri-与-dms) |
 | 给软件目录添加一项 | [编写本地插件](#编写本地插件) |
 | 在另一台机器上复现环境 | [跨机迁移](#跨机迁移) · [版本兼容与迁移规则](docs/compatibility.md) |
 | 撤销部署、排查安装失败 | [恢复与排错](#恢复与排错) |
@@ -48,6 +49,33 @@ sl=${XDG_BIN_HOME:-"$HOME/.local/bin"}/starlight
 ```
 
 保留暂存目录。需要回退时，停止新版任务，执行打印的命令并核对 `starlight --version`。这只换回旧程序，不撤销配置和软件变更。
+
+## Niri 与 DMS
+
+用普通用户预览 Niri 和 [Dux Modular Shell（DMS）](https://duxlabs.dev/docs/dms/installation) 的依赖、配置和登录入口。`--with-deps` 只从已配置的软件源安装可用依赖，不会自动启用第三方仓库。
+
+```bash
+starlight desktop --list
+starlight desktop niri --dms --with-deps --dry-run
+```
+
+**Fedora（使用 DNF 的非原子版本）**：若缓存中缺少 `dms` 或截图工具 `satty`，先核对 [duxlabs/dms](https://copr.fedorainfracloud.org/coprs/duxlabs/dms/) 和 [mineiro/hyprland](https://copr.fedorainfracloud.org/coprs/mineiro/hyprland/) 是否支持本机版本和架构。仅在信任对应维护者后启用所需的 COPR。以下示例将后者限定为只提供 Satty；最后一条用普通用户刷新预览所读的缓存。
+
+```bash
+sudo dnf copr enable duxlabs/dms
+sudo dnf copr enable mineiro/hyprland
+sudo dnf config-manager setopt copr:copr.fedorainfracloud.org:mineiro:hyprland.includepkgs=satty
+dnf makecache --refresh
+```
+
+若使用已发布的 `1.0.0`，该版本还没有这两个 DNF 映射，请先执行 `sudo dnf install dms satty`。重新预览，解决阻塞项并备份已有的 `~/.config/niri/config.kdl` 后再部署：
+
+```bash
+starlight desktop niri --dms --with-deps
+niri validate
+```
+
+通过校验后保存工作，注销并在登录界面选择 **Niri**。Starlight 会配置 DMS 自启动，不会自动注销或切换默认桌面。按 `Mod+F1` 查看快捷键，`Mod+Enter` 打开终端。要撤销配置，按[恢复与排错](#恢复与排错)核对并恢复部署批次；这不会卸载软件或移除 COPR。
 
 ## 编写本地插件
 

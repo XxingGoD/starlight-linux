@@ -101,7 +101,7 @@ void wallpaper(DesktopPlan &p) {
     p.need("matugen", "matugen");
     if (compositor(o)) {
         if (o.dms)
-            p.need("dms");
+            p.need("dms", {}, {}, "dms");
         else
             p.need("awww", "awww");
         auto script = p.s.bin / "sl-theme";

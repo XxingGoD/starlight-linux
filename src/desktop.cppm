@@ -264,9 +264,13 @@ Strings preview(DesktopPlan &p) {
         }
         const auto &pkg = provider(s, r);
         std::string reason;
-        if (!in_repo(s, pkg))
+        if (!in_repo(s, pkg)) {
             reason = pkg.empty() ? tr("没有已确认的软件源映射", "No confirmed repository mapping") : tr("软件源缓存未找到 ", "Not found in repository cache: ") + pkg;
-        else if (!p.options.with_deps)
+            if (s.manager == "dnf" && (pkg == "dms" || pkg == "satty")) {
+                reason += tr("；请核对第三方 COPR 和本用户的 DNF 缓存：", "; check the third-party COPR and your DNF cache: ");
+                reason += pkg == "dms" ? "duxlabs/dms" : "mineiro/hyprland";
+            }
+        } else if (!p.options.with_deps)
             reason = tr("可通过 --with-deps 安装 ", "Use --with-deps to install ") + pkg;
         else {
             if (!std::ranges::contains(packages, pkg))
